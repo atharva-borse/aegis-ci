@@ -1,0 +1,5 @@
+{$AEGIS_DOMAIN} {
+	reverse_proxy aegis-ci:8000 {
+		flush_interval -1
+	}
+}
