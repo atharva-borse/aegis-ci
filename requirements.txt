@@ -1,0 +1,7 @@
+pytest
+python-dotenv
+google-genai
+pydantic
+tenacity
+fastapi
+uvicorn

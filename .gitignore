@@ -1,0 +1,12 @@
+.env
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+checkpoints.db
+checkpoints.db-*
+fix_memory.db
+fix_memory.db-*
+data/
+temp_runs/
+*.tar.gz

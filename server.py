@@ -1,0 +1,1758 @@
+import asyncio
+import base64
+import binascii
+import hashlib
+import hmac
+import json
+import os
+import re
+import secrets
+import shutil
+import tempfile
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import zipfile
+from collections import defaultdict, deque
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Literal
+
+from fastapi import FastAPI, Header, HTTPException, Request, Response
+from fastapi.responses import FileResponse, RedirectResponse, StreamingResponse
+from pydantic import BaseModel
+
+from agent.benchmarks import (
+    POPULAR_GITHUB_REPOS,
+    load_github_benchmarks,
+    normalize_repo_slug,
+    upsert_github_benchmark,
+)
+from agent.engine import Command
+from agent.env_manager import is_dep_install_allowed
+from agent.graph import open_compiled_graph
+from agent.memory import list_learned_fixes
+from agent.sandbox_guard import validate_custom_code, validate_workspace_files
+from agent.state import AgentState
+from agent.tools import hash_test_files
+from agent.user_store import (
+    authenticate_email_account,
+    clear_user_history,
+    create_debug_session,
+    create_email_account,
+    delete_debug_session,
+    ensure_user_id,
+    get_debug_detail,
+    get_user_profile,
+    is_valid_user_id,
+    list_user_sessions,
+    reconcile_stale_running_sessions,
+    save_user_profile,
+    update_debug_result,
+    user_id_for_github_id,
+    user_id_for_google_sub,
+)
+
+BASE_DIR = Path(__file__).resolve().parent
+STATIC_INDEX = BASE_DIR / "static" / "index.html"
+STATIC_LOGIN = BASE_DIR / "static" / "login.html"
+SESSION_COOKIE_NAME = "aegis_session"
+GITHUB_OAUTH_STATE_COOKIE = "aegis_oauth_state"
+SESSION_TTL_SECONDS = 7 * 24 * 3600
+_RUNTIME_SESSION_SECRET = secrets.token_hex(32)
+_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+MAX_CONCURRENT_RUNS = 2
+RATE_LIMIT_MAX_RUNS = int(os.getenv("RATE_LIMIT_MAX_RUNS", "20"))
+RATE_LIMIT_WINDOW_SECONDS = 600
+ORPHAN_WORKSPACE_AGE_SECONDS = 900
+MAX_ARCHIVE_BYTES = 250 * 1024 * 1024
+MAX_EXTRACTED_BYTES = 100 * 1024 * 1024
+MAX_ARCHIVE_ENTRIES = 10000
+MAX_FIXTURE_FILE_BYTES = 1024 * 1024
+CODE_EXTENSIONS = {".py"}
+CONFIG_FILENAMES = {"pytest.ini", "pyproject.toml", "setup.cfg", "requirements.txt", "tox.ini"}
+FIXTURE_EXTENSIONS = {
+    ".json", ".yaml", ".yml", ".toml", ".txt", ".csv",
+    ".html", ".htm", ".css", ".js", ".mjs", ".ts",
+    ".sql", ".md", ".xml", ".svg", ".ini", ".cfg",
+}
+SKIP_ARCHIVE_PARTS = {
+    ".git", ".venv", "venv", "node_modules", "__pycache__",
+    ".pytest_cache", ".mypy_cache", ".ruff_cache", ".tox",
+    "dist", "build", "__MACOSX", "env_cache",
+}
+WORKSPACE_PREFIX = "ci_healer_"
+ACTIVE_STATUSES = {"RUNNING"}
+
+SCENARIOS: dict[str, dict[str, Any]] = {
+    "multi_file_checkout": {
+        "id": "multi_file_checkout",
+        "title": "Multi-File Microservice Checkout (Flagship)",
+        "description": (
+            "5-file microservice (cart, tax, discounts, checkout, tests). "
+            "Tests fail in tests/test_checkout.py while the root bug lives in utils/discounts.py."
+        ),
+        "dir": BASE_DIR / "demos" / "multi_file_checkout",
+        "target_file": "",
+        "preview_target": "utils/discounts.py",
+        "test_file": "tests/test_checkout.py",
+    },
+    "zero_division": {
+        "id": "zero_division",
+        "title": "Zero Division Guard",
+        "description": (
+            "divide(10, 0) raises ZeroDivisionError instead of "
+            "ValueError('Cannot divide by zero')."
+        ),
+        "dir": BASE_DIR / "demos" / "zero_division",
+        "target_file": "calculator.py",
+        "preview_target": "calculator.py",
+        "test_file": "test_calculator.py",
+    },
+    "off_by_one": {
+        "id": "off_by_one",
+        "title": "Bulk Discount Off-by-One",
+        "description": (
+            "Discount thresholds use '>' instead of '>=' at 10 and 50 items, "
+            "causing 2 failing tests."
+        ),
+        "dir": BASE_DIR / "demos" / "off_by_one",
+        "target_file": "pricing.py",
+        "preview_target": "pricing.py",
+        "test_file": "test_pricing.py",
+    },
+    "unfixable_escalation": {
+        "id": "unfixable_escalation",
+        "title": "Contradictory Spec Escalation",
+        "description": (
+            "Tests assert both 'OK' and 'ERROR' for the exact same input, "
+            "triggering 3 retries and escalation."
+        ),
+        "dir": BASE_DIR / "demos" / "unfixable_escalation",
+        "target_file": "impossible.py",
+        "preview_target": "impossible.py",
+        "test_file": "test_impossible.py",
+    },
+}
+
+
+class CustomFileItem(BaseModel):
+    path: str
+    content: str
+
+
+class CreateRunRequest(BaseModel):
+    scenario_id: str
+    custom_code: str | None = None
+    custom_tests: str | None = None
+    custom_files: list[CustomFileItem] | None = None
+    zip_base64: str | None = None
+    repo_url: str | None = None
+    install_deps: bool | None = None
+
+
+class DecisionRequest(BaseModel):
+    decision: Literal["approve", "reject"]
+
+
+class GoogleAuthRequest(BaseModel):
+    credential: str
+
+
+class EmailSignupRequest(BaseModel):
+    email: str
+    password: str
+    name: str | None = ""
+
+
+class EmailLoginRequest(BaseModel):
+    email: str
+    password: str
+
+
+@dataclass
+class RunRecord:
+    thread_id: str
+    scenario_id: str
+    workspace_dir: Path
+    user_id: str = ""
+    debug_id: str = ""
+    research_id: str = ""
+    repo_url: str = ""
+    py_files: int = 0
+    status: str = "RUNNING"
+    created_at: float = field(default_factory=time.time)
+    events: list[dict[str, Any]] = field(default_factory=list)
+    condition: threading.Condition = field(default_factory=threading.Condition)
+
+
+RUNS: dict[str, RunRecord] = {}
+RATE_WINDOWS: dict[str, deque[float]] = defaultdict(deque)
+RUNS_LOCK = threading.Lock()
+
+app = FastAPI(title="AegisCI — Autonomous CI/CD Failure Healer", version="5.2.0")
+reconcile_stale_running_sessions(set(), max_age_seconds=0)
+
+
+@app.middleware("http")
+async def add_security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    return response
+
+
+def _is_emergency_paused() -> bool:
+    return os.getenv("EMERGENCY_PAUSE", "false").strip().lower() in (
+        "true",
+        "1",
+        "yes",
+        "on",
+    )
+
+
+def _google_client_id() -> str:
+    return os.getenv("GOOGLE_CLIENT_ID", "").strip()
+
+
+def _github_oauth_config() -> tuple[str, str]:
+    return (
+        os.getenv("GITHUB_CLIENT_ID", "").strip(),
+        os.getenv("GITHUB_CLIENT_SECRET", "").strip(),
+    )
+
+
+def _session_secret_bytes() -> bytes:
+    secret = os.getenv("SESSION_SECRET", "").strip() or _RUNTIME_SESSION_SECRET
+    return secret.encode("utf-8")
+
+
+def _sign_session(payload: dict[str, Any]) -> str:
+    body = dict(payload)
+    body["exp"] = int(time.time()) + SESSION_TTL_SECONDS
+    raw = json.dumps(body, separators=(",", ":"), sort_keys=True).encode("utf-8")
+    b64 = base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+    sig = hmac.new(_session_secret_bytes(), b64.encode("ascii"), hashlib.sha256).hexdigest()
+    return f"{b64}.{sig}"
+
+
+def _verify_session_cookie(token: str | None) -> dict[str, Any] | None:
+    if not token or "." not in token:
+        return None
+    b64, sig = token.split(".", 1)
+    expected = hmac.new(_session_secret_bytes(), b64.encode("ascii"), hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(expected, sig):
+        return None
+    try:
+        padded = b64 + "=" * (-len(b64) % 4)
+        data = json.loads(base64.urlsafe_b64decode(padded.encode("ascii")).decode("utf-8"))
+        if not isinstance(data, dict):
+            return None
+        if int(data.get("exp", 0)) < int(time.time()):
+            return None
+        if not is_valid_user_id(data.get("user_id")):
+            return None
+        return data
+    except Exception:
+        return None
+
+
+def _is_https_request(request: Request) -> bool:
+    proto = request.headers.get("x-forwarded-proto", "").split(",")[0].strip().lower()
+    return request.url.scheme == "https" or proto == "https"
+
+
+def _set_session_cookie(response: Response, request: Request, payload: dict[str, Any]) -> None:
+    response.set_cookie(
+        key=SESSION_COOKIE_NAME,
+        value=_sign_session(payload),
+        max_age=SESSION_TTL_SECONDS,
+        httponly=True,
+        samesite="lax",
+        secure=_is_https_request(request),
+        path="/",
+    )
+
+
+def _resolve_tenant_user_id(
+    request: Request,
+    raw_user_id: str | None,
+    *,
+    strict_existing: bool = False,
+) -> str:
+    sess = _verify_session_cookie(request.cookies.get(SESSION_COOKIE_NAME))
+    if sess and sess.get("provider") in ("google", "github", "email"):
+        return str(sess["user_id"])
+
+    if raw_user_id is not None and raw_user_id.strip():
+        if not is_valid_user_id(raw_user_id):
+            if strict_existing:
+                raise HTTPException(status_code=404, detail="Debug session not found.")
+            raise HTTPException(
+                status_code=400,
+                detail="Invalid X-Aegis-User-ID format. Expected usr_<16hex>.",
+            )
+        return raw_user_id.strip()
+
+    if sess and is_valid_user_id(sess.get("user_id")):
+        return str(sess["user_id"])
+    return "" if strict_existing else ensure_user_id(None)
+
+
+def _get_client_ip(request: Request) -> str:
+    forwarded = request.headers.get("x-forwarded-for")
+    if forwarded:
+        first_ip = forwarded.split(",")[0].strip()
+        if first_ip:
+            return first_ip
+    return request.client.host if request.client else "unknown"
+
+
+def _cleanup_workspace(workspace_dir: Path) -> None:
+    shutil.rmtree(workspace_dir, ignore_errors=True)
+
+
+def _sweep_orphaned_workspaces(
+    max_age_seconds: int = ORPHAN_WORKSPACE_AGE_SECONDS,
+) -> None:
+    """Remove stale temp workspaces older than 15 minutes and expire abandoned runs."""
+    now = time.time()
+    temp_root = Path(tempfile.gettempdir())
+    for candidate in temp_root.glob(f"{WORKSPACE_PREFIX}*"):
+        try:
+            if candidate.is_dir() and (now - candidate.stat().st_mtime) > max_age_seconds:
+                _cleanup_workspace(candidate)
+        except OSError:
+            continue
+
+    with RUNS_LOCK:
+        active_thread_ids: set[str] = set()
+        for run in RUNS.values():
+            age = now - run.created_at
+            if run.status == "PAUSED_FOR_APPROVAL" and age > max_age_seconds:
+                with run.condition:
+                    run.status = "ERROR"
+                    run.condition.notify_all()
+                update_debug_result(run.user_id, run.debug_id, status="EXPIRED")
+                _cleanup_workspace(run.workspace_dir)
+            elif run.status == "RUNNING" and age > 600:
+                with run.condition:
+                    run.status = "ERROR"
+                    run.condition.notify_all()
+                update_debug_result(run.user_id, run.debug_id, status="TIMEOUT")
+                _cleanup_workspace(run.workspace_dir)
+            elif run.status == "RUNNING":
+                active_thread_ids.add(run.thread_id)
+    reconcile_stale_running_sessions(active_thread_ids, max_age_seconds=600)
+
+
+def _count_active_runs() -> int:
+    return sum(1 for run in RUNS.values() if run.status in ACTIVE_STATUSES)
+
+
+def _should_extract_member(rel: str, file_size: int) -> bool:
+    """Keep Python source/tests and lightweight config/fixtures; skip heavy binary assets."""
+    parts = [p for p in rel.split("/") if p]
+    if any(part in SKIP_ARCHIVE_PARTS for part in parts):
+        return False
+    p = Path(rel)
+    if p.name.startswith("._") or (p.name.startswith(".env") and p.name != ".env.example"):
+        return False
+    ext = p.suffix.lower()
+    if ext in CODE_EXTENSIONS or p.name in CONFIG_FILENAMES:
+        return True
+    if ext in FIXTURE_EXTENSIONS and file_size <= MAX_FIXTURE_FILE_BYTES:
+        return True
+    return False
+
+
+def _safe_extract_zip(
+    zip_path: Path,
+    dest_dir: Path,
+    strip_top_dir: bool = False,
+) -> None:
+    """Safely extract Python code & lightweight configs from zip_path into dest_dir."""
+    if zip_path.stat().st_size > MAX_ARCHIVE_BYTES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Archive exceeds {MAX_ARCHIVE_BYTES // (1024 * 1024)} MB limit.",
+        )
+
+    try:
+        zf = zipfile.ZipFile(zip_path)
+    except zipfile.BadZipFile as exc:
+        raise HTTPException(status_code=400, detail=f"Invalid ZIP archive: {exc}") from exc
+
+    dest_root = dest_dir.resolve()
+    total_uncompressed = 0
+    entries = 0
+
+    with zf:
+        candidates: list[tuple[zipfile.ZipInfo, str, list[str]]] = []
+        always_skip_dirs = {
+            ".git", ".venv", "venv", "node_modules", "__pycache__",
+            ".pytest_cache", ".mypy_cache", ".ruff_cache", ".tox", "__MACOSX",
+        }
+        for info in zf.infolist():
+            if info.is_dir():
+                continue
+            raw_rel = info.filename.replace("\\", "/").lstrip("/")
+            if not raw_rel or raw_rel.startswith("__MACOSX/"):
+                continue
+            parts = [p for p in raw_rel.split("/") if p]
+            if not parts:
+                continue
+            filename = parts[-1]
+            if filename.startswith("._") or (filename.startswith(".env") and filename != ".env.example"):
+                continue
+            if any(part in always_skip_dirs for part in parts):
+                continue
+            dot = filename.rfind(".")
+            ext = filename[dot:].lower() if dot != -1 else ""
+            if not (
+                ext in CODE_EXTENSIONS
+                or filename in CONFIG_FILENAMES
+                or (ext in FIXTURE_EXTENSIONS and info.file_size <= MAX_FIXTURE_FILE_BYTES)
+            ):
+                continue
+            candidates.append((info, raw_rel, parts))
+
+        top_prefixes = {
+            parts[0]
+            for _, _, parts in candidates
+            if len(parts) > 1
+        }
+        has_top_pkg = any(
+            len(parts) == 2 and parts[1] == "__init__.py"
+            for _, _, parts in candidates
+        )
+        should_strip = strip_top_dir or (
+            len(top_prefixes) == 1
+            and bool(candidates)
+            and all(len(parts) > 1 for _, _, parts in candidates)
+            and not has_top_pkg
+        )
+
+        for info, raw_rel, _ in candidates:
+            rel = raw_rel.split("/", 1)[1] if (should_strip and "/" in raw_rel) else raw_rel
+            if not rel or not _should_extract_member(rel, info.file_size):
+                continue
+
+            entries += 1
+            if entries > MAX_ARCHIVE_ENTRIES:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Repository exceeds {MAX_ARCHIVE_ENTRIES} code/config files.",
+                )
+            total_uncompressed += info.file_size
+            if total_uncompressed > MAX_EXTRACTED_BYTES:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Extracted code exceeds {MAX_EXTRACTED_BYTES // (1024 * 1024)} MB limit.",
+                )
+
+            out_path = (dest_root / rel).resolve()
+            if not out_path.is_relative_to(dest_root):
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Unsafe path detected in archive: '{info.filename}'.",
+                )
+            out_path.parent.mkdir(parents=True, exist_ok=True)
+            with zf.open(info) as src, open(out_path, "wb") as dst:
+                shutil.copyfileobj(src, dst, length=65536)
+
+
+def _prepare_zip_path_workspace(
+    zip_path: Path,
+    workspace_dir: Path,
+) -> tuple[str, str, bool]:
+    """Validate, safely extract, and inspect a staged .zip file inside workspace_dir."""
+    _safe_extract_zip(zip_path, workspace_dir)
+    is_safe, reason = validate_workspace_files(workspace_dir)
+    if not is_safe:
+        raise HTTPException(status_code=400, detail=reason)
+    test_hashes = hash_test_files(workspace_dir)
+    first_test = next(iter(test_hashes), "") if len(test_hashes) == 1 else ""
+    return "", first_test, (len(test_hashes) == 0)
+
+
+def _prepare_zip_bytes_workspace(
+    archive_bytes: bytes,
+    workspace_dir: Path,
+) -> tuple[str, str, bool]:
+    """Validate, safely extract, and inspect raw ZIP archive bytes inside workspace_dir."""
+    if len(archive_bytes) > MAX_ARCHIVE_BYTES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Archive exceeds {MAX_ARCHIVE_BYTES // (1024 * 1024)} MB limit.",
+        )
+
+    fd, tmp_zip_str = tempfile.mkstemp(suffix=".zip")
+    os.close(fd)
+    tmp_zip = Path(tmp_zip_str)
+    try:
+        tmp_zip.write_bytes(archive_bytes)
+        return _prepare_zip_path_workspace(tmp_zip, workspace_dir)
+    finally:
+        tmp_zip.unlink(missing_ok=True)
+
+
+def _lookup_github_default_branch(owner: str, repo: str) -> str | None:
+    """Query GitHub API for the repository's default branch if available."""
+    api_url = f"https://api.github.com/repos/{owner}/{repo}"
+    req = urllib.request.Request(
+        api_url,
+        headers={"User-Agent": "AegisCI/1.0", "Accept": "application/vnd.github+json"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+            branch = data.get("default_branch")
+            return str(branch) if branch else None
+    except Exception:
+        return None
+
+
+def _download_github_zip(repo_url: str, dest_zip: Path) -> None:
+    """Validate a public GitHub repo URL and stream its archive ZIP safely to disk."""
+    match = re.match(
+        r"^https://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?(?:/tree/([A-Za-z0-9_./-]+))?/?$",
+        repo_url.strip(),
+    )
+    if not match or (match.group(3) and ".." in match.group(3)):
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid GitHub URL. Use format: https://github.com/owner/repo",
+        )
+
+    owner, repo, branch = match.groups()
+    if branch:
+        candidates = [(branch, f"https://github.com/{owner}/{repo}/archive/refs/heads/{branch}.zip")]
+    else:
+        candidates = [
+            ("HEAD", f"https://github.com/{owner}/{repo}/archive/HEAD.zip"),
+            ("main", f"https://github.com/{owner}/{repo}/archive/refs/heads/main.zip"),
+            ("master", f"https://github.com/{owner}/{repo}/archive/refs/heads/master.zip"),
+        ]
+    last_err = "Repository or branch not found."
+
+    def _try_fetch(url: str, label: str) -> bool:
+        nonlocal last_err
+        req = urllib.request.Request(
+            url,
+            headers={"User-Agent": "AegisCI/1.0"},
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=20) as resp, open(dest_zip, "wb") as out_file:
+                total = 0
+                while True:
+                    chunk = resp.read(65536)
+                    if not chunk:
+                        break
+                    total += len(chunk)
+                    if total > MAX_ARCHIVE_BYTES:
+                        raise HTTPException(
+                            status_code=400,
+                            detail=f"GitHub repository archive exceeds {MAX_ARCHIVE_BYTES // (1024 * 1024)} MB limit.",
+                        )
+                    out_file.write(chunk)
+                return True
+        except urllib.error.HTTPError as exc:
+            last_err = f"GitHub returned HTTP {exc.code} for branch '{label}'."
+            return False
+        except urllib.error.URLError as exc:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Could not reach GitHub: {exc.reason}",
+            ) from exc
+
+    for label, archive_url in candidates:
+        if _try_fetch(archive_url, label):
+            return
+
+    if not branch:
+        default_branch = _lookup_github_default_branch(owner, repo)
+        if default_branch and default_branch not in ("main", "master"):
+            custom_url = f"https://github.com/{owner}/{repo}/archive/refs/heads/{default_branch}.zip"
+            if _try_fetch(custom_url, default_branch):
+                return
+
+    raise HTTPException(status_code=400, detail=last_err)
+
+
+def _prepare_custom_workspace(body: CreateRunRequest, workspace_dir: Path) -> tuple[str, str, bool]:
+    """Populate and validate workspace_dir for custom, zip, or github runs."""
+    if body.scenario_id == "custom":
+        if body.custom_files:
+            if len(body.custom_files) > 200:
+                raise HTTPException(status_code=400, detail="Maximum 200 files allowed.")
+            root = workspace_dir.resolve()
+            for item in body.custom_files:
+                rel = item.path.replace("\\", "/").lstrip("/")
+                if not rel.endswith(".py"):
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"Only .py files are supported in Attach mode ('{rel}').",
+                    )
+                out_path = (root / rel).resolve()
+                if not out_path.is_relative_to(root):
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"Invalid file path '{item.path}'.",
+                    )
+                out_path.parent.mkdir(parents=True, exist_ok=True)
+                out_path.write_text(item.content.rstrip() + "\n", encoding="utf-8")
+
+            is_safe, reason = validate_workspace_files(workspace_dir)
+            if not is_safe:
+                raise HTTPException(status_code=400, detail=reason)
+            test_hashes = hash_test_files(workspace_dir)
+            auto_hunt = len(test_hashes) == 0
+            first_test = next(iter(test_hashes), "") if len(test_hashes) == 1 else ""
+            return "", first_test, auto_hunt
+
+        code = body.custom_code or ""
+        tests = body.custom_tests or ""
+        is_safe, reason = validate_custom_code(code, tests)
+        if not is_safe:
+            raise HTTPException(status_code=400, detail=reason)
+        (workspace_dir / "solution.py").write_text(code.rstrip() + "\n", encoding="utf-8")
+        if tests.strip():
+            (workspace_dir / "test_solution.py").write_text(
+                tests.rstrip() + "\n", encoding="utf-8"
+            )
+            return "solution.py", "test_solution.py", False
+        return "solution.py", "", True
+
+    if body.scenario_id == "zip":
+        if not body.zip_base64:
+            raise HTTPException(status_code=400, detail="Please attach a .zip archive.")
+        try:
+            archive_bytes = base64.b64decode(body.zip_base64, validate=True)
+        except (binascii.Error, ValueError) as exc:
+            raise HTTPException(status_code=400, detail=f"Invalid base64 ZIP payload: {exc}") from exc
+        return _prepare_zip_bytes_workspace(archive_bytes, workspace_dir)
+
+    if body.scenario_id == "github":
+        if not body.repo_url:
+            raise HTTPException(status_code=400, detail="Please provide a public GitHub repository URL.")
+        fd, tmp_zip_str = tempfile.mkstemp(suffix=".zip")
+        os.close(fd)
+        tmp_zip = Path(tmp_zip_str)
+        try:
+            _download_github_zip(body.repo_url, tmp_zip)
+            _safe_extract_zip(tmp_zip, workspace_dir, strip_top_dir=True)
+        finally:
+            tmp_zip.unlink(missing_ok=True)
+        is_safe, reason = validate_workspace_files(workspace_dir)
+        if not is_safe:
+            raise HTTPException(status_code=400, detail=reason)
+        test_hashes = hash_test_files(workspace_dir)
+        return "", "", (len(test_hashes) == 0)
+
+    raise HTTPException(status_code=404, detail=f"Unknown scenario_id '{body.scenario_id}'.")
+
+
+def _make_snapshot(
+    run: RunRecord,
+    state: dict[str, Any],
+    *,
+    active_node: str | None = None,
+    interrupt_payload: dict[str, Any] | None = None,
+    error: str | None = None,
+) -> dict[str, Any]:
+    patch = state.get("current_patch") or {}
+    return {
+        "thread_id": run.thread_id,
+        "user_id": state.get("user_id") or run.user_id,
+        "debug_id": state.get("debug_id") or run.debug_id,
+        "research_id": state.get("research_id") or run.research_id,
+        "research_report": state.get("research_report"),
+        "scenario_id": run.scenario_id,
+        "status": run.status,
+        "active_node": active_node,
+        "target_file": (interrupt_payload or {}).get("target_file")
+        or state.get("target_file", ""),
+        "inspected_files": state.get("inspected_files", []),
+        "memory_hits": state.get("memory_hits", []),
+        "safety_report": (interrupt_payload or {}).get("safety_report")
+        or state.get("safety_report"),
+        "critic_report": state.get("critic_report"),
+        "trace_events": state.get("trace_events", []),
+        "retry_count": state.get("retry_count", 0),
+        "test_status": state.get("test_status", "PENDING"),
+        "final_status": state.get("final_status", ""),
+        "diff_text": (interrupt_payload or {}).get("diff")
+        or state.get("diff_text", ""),
+        "explanation": (interrupt_payload or {}).get("explanation")
+        or patch.get("explanation", ""),
+        "fixed_code": patch.get("fixed_code", ""),
+        "ci_logs": state.get("ci_logs", ""),
+        "error": error,
+    }
+
+
+def _push_event(run: RunRecord, snapshot: dict[str, Any]) -> None:
+    with run.condition:
+        run.events.append(snapshot)
+        run.condition.notify_all()
+
+
+def _execute_run(run: RunRecord, input_or_command: AgentState | Command) -> None:
+    config = {"configurable": {"thread_id": run.thread_id}}
+    latest_state: dict[str, Any] = {}
+
+    def on_update(evt: dict[str, Any]) -> None:
+        evt_type = evt["event_type"]
+        state = evt["state"]
+        latest_state.clear()
+        latest_state.update(state)
+
+        if evt_type == "node":
+            if state.get("research_id"):
+                run.research_id = state["research_id"]
+            with run.condition:
+                run.status = "RUNNING"
+            _push_event(run, _make_snapshot(run, state, active_node=evt["node"]))
+        elif evt_type == "interrupt":
+            if state.get("research_id"):
+                run.research_id = state["research_id"]
+            with run.condition:
+                run.status = "PAUSED_FOR_APPROVAL"
+            safety = (evt.get("interrupt_payload") or {}).get("safety_report") or state.get("safety_report") or {}
+            update_debug_result(
+                run.user_id,
+                run.debug_id,
+                unified_diff=(evt.get("interrupt_payload") or {}).get("diff") or state.get("diff_text", ""),
+                status="PAUSED_FOR_APPROVAL",
+                test_integrity=safety.get("test_integrity"),
+                confidence_score=safety.get("confidence_score"),
+            )
+            _push_event(
+                run,
+                _make_snapshot(
+                    run,
+                    state,
+                    active_node="human_approval",
+                    interrupt_payload=evt.get("interrupt_payload"),
+                ),
+            )
+        elif evt_type == "complete":
+            if state.get("research_id"):
+                run.research_id = state["research_id"]
+            final_status = state.get("final_status", "")
+            terminal_status = (
+                "ESCALATED"
+                if final_status.startswith("ESCALATED")
+                or final_status in ("REJECTED_BY_HUMAN", "FINAL_CHECK_FAILED")
+                else "COMPLETED"
+            )
+            patch = state.get("current_patch") or {}
+            staged_patches = state.get("staged_patches") or {}
+            safety = state.get("safety_report") or {}
+            if final_status == "HEALED":
+                if len(staged_patches) > 1:
+                    healed_code = "\n\n".join(
+                        f"# === {rel} ===\n{code}"
+                        for rel, code in sorted(staged_patches.items())
+                    )
+                elif len(staged_patches) == 1:
+                    healed_code = next(iter(staged_patches.values()))
+                else:
+                    healed_code = patch.get("fixed_code", "")
+            elif final_status == "ALREADY_PASSED":
+                healed_code = state.get("file_contents", "")
+            else:
+                healed_code = ""
+            update_debug_result(
+                run.user_id,
+                run.debug_id,
+                healed_code=healed_code,
+                unified_diff=state.get("diff_text", ""),
+                status=final_status or terminal_status,
+                test_integrity=safety.get("test_integrity"),
+                confidence_score=safety.get("confidence_score"),
+            )
+            with run.condition:
+                run.status = terminal_status
+            if (
+                run.scenario_id == "github"
+                and run.repo_url
+                and normalize_repo_slug(run.repo_url).lower()
+                in {item["repo"].lower() for item in POPULAR_GITHUB_REPOS}
+            ):
+                ci_text = state.get("ci_logs", "") or ""
+                tests_passed = sum(int(n) for n in re.findall(r"\b(\d+)\s+passed\b", ci_text))
+                tests_failed = sum(
+                    int(n) for n in re.findall(r"\b(\d+)\s+(?:failed|error|errors)\b", ci_text)
+                )
+                traces = state.get("trace_events") or []
+                triage_rep = state.get("triage_report") or {}
+                last_summary = (traces[-1].get("summary") if traces else "") or triage_rep.get("error_summary", "")
+                try:
+                    upsert_github_benchmark(
+                        {
+                            "repo": normalize_repo_slug(run.repo_url),
+                            "repo_url": run.repo_url,
+                            "thread_id": run.thread_id,
+                            "debug_id": run.debug_id,
+                            "research_id": run.research_id,
+                            "status": terminal_status,
+                            "final_status": final_status or terminal_status,
+                            "target_file": state.get("target_file") or "",
+                            "confidence_score": safety.get("confidence_score"),
+                            "score_summary": safety.get("score_summary") or "",
+                            "test_integrity": safety.get("test_integrity")
+                            or ("VERIFIED" if state.get("test_hashes") else ""),
+                            "tests_passed": tests_passed,
+                            "tests_failed": tests_failed,
+                            "test_files": len(state.get("test_hashes") or {}),
+                            "py_files": run.py_files,
+                            "elapsed_s": round(time.time() - run.created_at, 2),
+                            "summary": str(last_summary)[:240],
+                        }
+                    )
+                except Exception:
+                    pass
+            _push_event(run, _make_snapshot(run, state))
+
+    try:
+        with open_compiled_graph() as graph:
+            graph.invoke(input_or_command, config=config, on_update=on_update)
+    except Exception as exc:
+        update_debug_result(run.user_id, run.debug_id, status="ERROR")
+        with run.condition:
+            run.status = "ERROR"
+        if (
+            run.scenario_id == "github"
+            and run.repo_url
+            and normalize_repo_slug(run.repo_url).lower()
+            in {item["repo"].lower() for item in POPULAR_GITHUB_REPOS}
+        ):
+            try:
+                upsert_github_benchmark(
+                    {
+                        "repo": normalize_repo_slug(run.repo_url),
+                        "repo_url": run.repo_url,
+                        "thread_id": run.thread_id,
+                        "debug_id": run.debug_id,
+                        "research_id": run.research_id,
+                        "status": "ERROR",
+                        "final_status": "ERROR",
+                        "target_file": latest_state.get("target_file") or "",
+                        "confidence_score": None,
+                        "score_summary": "",
+                        "tests_passed": 0,
+                        "tests_failed": 0,
+                        "test_files": len(latest_state.get("test_hashes") or {}),
+                        "py_files": run.py_files,
+                        "elapsed_s": round(time.time() - run.created_at, 2),
+                        "summary": str(exc)[:240],
+                    }
+                )
+            except Exception:
+                pass
+        _push_event(run, _make_snapshot(run, latest_state, error=str(exc)))
+    finally:
+        if run.status in ("COMPLETED", "ESCALATED", "ERROR", "CANCELLED"):
+            _cleanup_workspace(run.workspace_dir)
+
+
+def _wait_next_event(
+    run: RunRecord, index: int, timeout: float = 15.0
+) -> tuple[dict[str, Any] | None, str]:
+    with run.condition:
+        if index >= len(run.events):
+            if run.status in ("COMPLETED", "ESCALATED", "ERROR", "CANCELLED"):
+                return None, "DONE"
+            run.condition.wait(timeout=timeout)
+        if index < len(run.events):
+            return run.events[index], "EVENT"
+        if run.status in ("COMPLETED", "ESCALATED", "ERROR", "CANCELLED"):
+            return None, "DONE"
+        return None, "KEEPALIVE"
+
+
+_NO_CACHE_HTML_HEADERS = {
+    "Cache-Control": "no-cache, must-revalidate",
+    "Pragma": "no-cache",
+}
+
+_FAVICON_SVG = (
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">'
+    '<rect width="32" height="32" rx="7" fill="#1868DB"/>'
+    '<path d="M16 25s6.5-3.2 6.5-8V9.5L16 7 9.5 9.5V17c0 4.8 6.5 8 6.5 8z" '
+    'fill="none" stroke="#FCA700" stroke-width="2.2" stroke-linejoin="round"/>'
+    '<path d="M13 16.5l2 2 4-4" fill="none" stroke="#FFFFFF" stroke-width="2.2" '
+    'stroke-linecap="round" stroke-linejoin="round"/>'
+    '</svg>'
+)
+
+
+@app.get("/favicon.ico", include_in_schema=False)
+def serve_favicon() -> Response:
+    return Response(
+        content=_FAVICON_SVG,
+        media_type="image/svg+xml",
+        headers={"Cache-Control": "public, max-age=86400"},
+    )
+
+
+@app.get("/")
+def serve_index() -> FileResponse:
+    if not STATIC_INDEX.exists():
+        raise HTTPException(status_code=404, detail="static/index.html not found.")
+    return FileResponse(STATIC_INDEX, headers=_NO_CACHE_HTML_HEADERS)
+
+
+@app.get("/login")
+def serve_login() -> FileResponse:
+    if not STATIC_LOGIN.exists():
+        raise HTTPException(status_code=404, detail="static/login.html not found.")
+    return FileResponse(STATIC_LOGIN, headers=_NO_CACHE_HTML_HEADERS)
+
+
+def _verify_google_id_token(credential: str, expected_client_id: str) -> dict[str, Any]:
+    """Validate Google GIS ID token via Google's tokeninfo endpoint."""
+    url = (
+        "https://oauth2.googleapis.com/tokeninfo?"
+        + urllib.parse.urlencode({"id_token": credential})
+    )
+    req = urllib.request.Request(url, headers={"User-Agent": "AegisCI/1.0"})
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            info = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        raise HTTPException(status_code=401, detail="Invalid or expired Google credential.") from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Google verification unavailable: {exc}") from exc
+
+    if info.get("aud") != expected_client_id:
+        raise HTTPException(status_code=401, detail="Google token audience mismatch.")
+    if info.get("iss") not in ("accounts.google.com", "https://accounts.google.com"):
+        raise HTTPException(status_code=401, detail="Invalid Google token issuer.")
+    if str(info.get("email_verified", "")).lower() not in ("true", "1"):
+        raise HTTPException(status_code=401, detail="Google email must be verified.")
+    if not info.get("sub"):
+        raise HTTPException(status_code=401, detail="Google token missing subject.")
+    return info
+
+
+@app.get("/api/auth/me")
+def auth_me(
+    request: Request,
+    x_aegis_user_id: str | None = Header(default=None, alias="X-Aegis-User-ID"),
+) -> dict[str, Any]:
+    client_id = _google_client_id()
+    gh_id, gh_sec = _github_oauth_config()
+    github_enabled = bool(gh_id and gh_sec)
+    sess = _verify_session_cookie(request.cookies.get(SESSION_COOKIE_NAME))
+    if sess and sess.get("provider") in ("google", "github", "email"):
+        provider = str(sess["provider"])
+        user_id = str(sess["user_id"])
+        profile = get_user_profile(user_id) or {}
+        return {
+            "google_enabled": bool(client_id),
+            "google_client_id": client_id,
+            "github_enabled": github_enabled,
+            "authenticated": True,
+            "provider": provider,
+            "user": {
+                "user_id": user_id,
+                "name": profile.get("name") or sess.get("name") or "",
+                "email": profile.get("email") or sess.get("email") or "",
+                "picture": profile.get("picture") or sess.get("picture") or "",
+            },
+        }
+
+    guest_id = (
+        str(sess["user_id"])
+        if sess and is_valid_user_id(sess.get("user_id"))
+        else (x_aegis_user_id.strip() if is_valid_user_id(x_aegis_user_id) else "")
+    )
+    return {
+        "google_enabled": bool(client_id),
+        "google_client_id": client_id,
+        "github_enabled": github_enabled,
+        "authenticated": bool(guest_id),
+        "provider": "guest",
+        "user": {"user_id": guest_id, "name": "Guest Workspace", "email": "", "picture": ""}
+        if guest_id
+        else None,
+    }
+
+
+def _external_base_url(request: Request) -> str:
+    proto = request.headers.get("x-forwarded-proto", "").split(",")[0].strip() or request.url.scheme
+    host = (
+        request.headers.get("x-forwarded-host", "").split(",")[0].strip()
+        or request.headers.get("host", "").strip()
+        or request.url.netloc
+    )
+    return f"{proto}://{host}".rstrip("/")
+
+
+@app.get("/api/auth/github/start")
+def auth_github_start(request: Request):
+    gh_id, gh_sec = _github_oauth_config()
+    if not (gh_id and gh_sec):
+        return RedirectResponse(url="/login?error=github_not_configured", status_code=302)
+
+    oauth_state = secrets.token_urlsafe(24)
+    callback_url = f"{_external_base_url(request)}/api/auth/github/callback"
+    params = urllib.parse.urlencode(
+        {
+            "client_id": gh_id,
+            "redirect_uri": callback_url,
+            "scope": "read:user user:email",
+            "state": oauth_state,
+        }
+    )
+    resp = RedirectResponse(
+        url=f"https://github.com/login/oauth/authorize?{params}",
+        status_code=302,
+    )
+    resp.set_cookie(
+        key=GITHUB_OAUTH_STATE_COOKIE,
+        value=oauth_state,
+        max_age=600,
+        httponly=True,
+        samesite="lax",
+        secure=_is_https_request(request),
+        path="/",
+    )
+    return resp
+
+
+def _github_api_json(url: str, access_token: str) -> Any:
+    req = urllib.request.Request(
+        url,
+        headers={
+            "Authorization": f"Bearer {access_token}",
+            "Accept": "application/vnd.github+json",
+            "User-Agent": "AegisCI/1.0",
+        },
+    )
+    with urllib.request.urlopen(req, timeout=10) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+@app.get("/api/auth/github/callback")
+def auth_github_callback(
+    request: Request,
+    code: str | None = None,
+    state: str | None = None,
+    error: str | None = None,
+):
+    if error:
+        return RedirectResponse(url="/login?error=github_denied", status_code=302)
+
+    gh_id, gh_sec = _github_oauth_config()
+    expected_state = request.cookies.get(GITHUB_OAUTH_STATE_COOKIE) or ""
+    if not (gh_id and gh_sec and code and state and expected_state and hmac.compare_digest(state, expected_state)):
+        return RedirectResponse(url="/login?error=github_invalid_state", status_code=302)
+
+    callback_url = f"{_external_base_url(request)}/api/auth/github/callback"
+    token_body = urllib.parse.urlencode(
+        {
+            "client_id": gh_id,
+            "client_secret": gh_sec,
+            "code": code,
+            "redirect_uri": callback_url,
+        }
+    ).encode("utf-8")
+    token_req = urllib.request.Request(
+        "https://github.com/login/oauth/access_token",
+        data=token_body,
+        headers={"Accept": "application/json", "User-Agent": "AegisCI/1.0"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(token_req, timeout=10) as resp:
+            token_data = json.loads(resp.read().decode("utf-8"))
+        access_token = str(token_data.get("access_token") or "")
+        if not access_token:
+            return RedirectResponse(url="/login?error=github_token_failed", status_code=302)
+
+        gh_user = _github_api_json("https://api.github.com/user", access_token)
+        email = str(gh_user.get("email") or "")
+        if not email:
+            try:
+                emails = _github_api_json("https://api.github.com/user/emails", access_token)
+                primary = next((e for e in emails if e.get("primary") and e.get("verified")), None)
+                any_verified = next((e for e in emails if e.get("verified")), None)
+                chosen = primary or any_verified
+                if chosen:
+                    email = str(chosen.get("email") or "")
+            except Exception:
+                pass
+    except Exception:
+        return RedirectResponse(url="/login?error=github_exchange_failed", status_code=302)
+
+    gh_id_val = gh_user.get("id")
+    if not gh_id_val:
+        return RedirectResponse(url="/login?error=github_user_missing", status_code=302)
+
+    user_id = user_id_for_github_id(gh_id_val)
+    name = str(gh_user.get("name") or gh_user.get("login") or "GitHub Developer")
+    picture = str(gh_user.get("avatar_url") or "")
+    save_user_profile(
+        user_id,
+        auth_provider="github",
+        email=email,
+        name=name,
+        picture=picture,
+    )
+    resp = RedirectResponse(url="/", status_code=302)
+    resp.delete_cookie(key=GITHUB_OAUTH_STATE_COOKIE, path="/")
+    _set_session_cookie(
+        resp,
+        request,
+        {
+            "provider": "github",
+            "user_id": user_id,
+            "email": email,
+            "name": name,
+            "picture": picture,
+        },
+    )
+    return resp
+
+
+def _validate_email_password(email: str, password: str) -> tuple[str, str]:
+    norm_email = (email or "").strip().lower()
+    if not _EMAIL_RE.fullmatch(norm_email) or len(norm_email) > 254:
+        raise HTTPException(status_code=400, detail="Please enter a valid email address.")
+    if not password or len(password) < 8 or len(password) > 128:
+        raise HTTPException(
+            status_code=400,
+            detail="Password must be between 8 and 128 characters.",
+        )
+    return norm_email, password
+
+
+@app.post("/api/auth/signup")
+def auth_email_signup(
+    body: EmailSignupRequest,
+    request: Request,
+    response: Response,
+) -> dict[str, Any]:
+    norm_email, password = _validate_email_password(body.email, body.password)
+    name = (body.name or "").strip()[:80]
+    try:
+        user = create_email_account(email=norm_email, password=password, name=name)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    session_payload = {
+        "provider": "email",
+        "user_id": user["user_id"],
+        "email": user["email"],
+        "name": user["name"],
+        "picture": "",
+    }
+    _set_session_cookie(response, request, session_payload)
+    return {
+        "authenticated": True,
+        "provider": "email",
+        "user_id": user["user_id"],
+        "user": session_payload,
+    }
+
+
+@app.post("/api/auth/login")
+def auth_email_login(
+    body: EmailLoginRequest,
+    request: Request,
+    response: Response,
+) -> dict[str, Any]:
+    norm_email = (body.email or "").strip().lower()
+    if not _EMAIL_RE.fullmatch(norm_email) or not body.password:
+        raise HTTPException(status_code=400, detail="Please enter your email and password.")
+    user = authenticate_email_account(email=norm_email, password=body.password)
+    if not user:
+        raise HTTPException(status_code=401, detail="Invalid email or password.")
+
+    session_payload = {
+        "provider": "email",
+        "user_id": user["user_id"],
+        "email": user["email"],
+        "name": user["name"],
+        "picture": "",
+    }
+    _set_session_cookie(response, request, session_payload)
+    return {
+        "authenticated": True,
+        "provider": "email",
+        "user_id": user["user_id"],
+        "user": session_payload,
+    }
+
+
+@app.post("/api/auth/google")
+def auth_google_login(
+    body: GoogleAuthRequest,
+    request: Request,
+    response: Response,
+) -> dict[str, Any]:
+    client_id = _google_client_id()
+    if not client_id:
+        raise HTTPException(
+            status_code=503,
+            detail="Google Sign-In is not configured yet (set GOOGLE_CLIENT_ID in .env).",
+        )
+    if not body.credential or len(body.credential) > 8192:
+        raise HTTPException(status_code=400, detail="Missing or invalid Google credential.")
+
+    info = _verify_google_id_token(body.credential, client_id)
+    user_id = user_id_for_google_sub(str(info["sub"]))
+    email = str(info.get("email") or "")
+    name = str(info.get("name") or email or "Google Developer")
+    picture = str(info.get("picture") or "")
+    save_user_profile(
+        user_id,
+        auth_provider="google",
+        email=email,
+        name=name,
+        picture=picture,
+    )
+    session_payload = {
+        "provider": "google",
+        "user_id": user_id,
+        "email": email,
+        "name": name,
+        "picture": picture,
+    }
+    _set_session_cookie(response, request, session_payload)
+    return {
+        "authenticated": True,
+        "provider": "google",
+        "user_id": user_id,
+        "user": session_payload,
+    }
+
+
+@app.post("/api/auth/guest")
+def auth_guest_login(
+    request: Request,
+    response: Response,
+    x_aegis_user_id: str | None = Header(default=None, alias="X-Aegis-User-ID"),
+) -> dict[str, Any]:
+    user_id = ensure_user_id(x_aegis_user_id if is_valid_user_id(x_aegis_user_id) else None)
+    session_payload = {"provider": "guest", "user_id": user_id}
+    _set_session_cookie(response, request, session_payload)
+    return {"authenticated": True, "provider": "guest", "user_id": user_id}
+
+
+@app.post("/api/auth/logout")
+def auth_logout(response: Response) -> dict[str, bool]:
+    response.delete_cookie(key=SESSION_COOKIE_NAME, path="/")
+    return {"ok": True}
+
+
+@app.get("/api/health")
+def health_check() -> dict[str, Any]:
+    with RUNS_LOCK:
+        active_runs = _count_active_runs()
+    return {
+        "status": "ok",
+        "active_runs": active_runs,
+        "max_concurrent_runs": MAX_CONCURRENT_RUNS,
+        "paused": _is_emergency_paused(),
+    }
+
+
+@app.get("/api/memory")
+def get_memory() -> dict[str, list[dict[str, Any]]]:
+    return {"fixes": list_learned_fixes()}
+
+
+@app.get("/api/benchmarks/github")
+def get_github_benchmarks() -> dict[str, Any]:
+    return load_github_benchmarks()
+
+
+@app.get("/api/scenarios")
+def list_scenarios() -> dict[str, list[dict[str, Any]]]:
+    items = []
+    for scenario in SCENARIOS.values():
+        preview_rel = scenario["preview_target"]
+        target_path = scenario["dir"] / preview_rel
+        test_path = scenario["dir"] / scenario["test_file"]
+        items.append(
+            {
+                "id": scenario["id"],
+                "title": scenario["title"],
+                "description": scenario["description"],
+                "target_file": preview_rel,
+                "test_file": scenario["test_file"],
+                "code_preview": target_path.read_text(encoding="utf-8"),
+                "test_preview": test_path.read_text(encoding="utf-8"),
+            }
+        )
+    return {"scenarios": items}
+
+
+def _snapshot_workspace_inputs(
+    body: CreateRunRequest,
+    workspace_dir: Path,
+    target_file: str,
+    test_file: str,
+) -> tuple[str, str]:
+    """Capture original submitted source and tests cleanly before starting the pipeline."""
+    if body.scenario_id == "custom":
+        if body.custom_files:
+            src_parts: list[str] = []
+            test_parts: list[str] = []
+            for item in body.custom_files[:40]:
+                block = f"# === {item.path} ===\n{item.content}"
+                name = Path(item.path).name
+                if name.startswith("test_") or name.endswith("_test.py"):
+                    test_parts.append(block)
+                else:
+                    src_parts.append(block)
+            return "\n\n".join(src_parts)[:120_000], "\n\n".join(test_parts)[:120_000]
+        return body.custom_code or "", body.custom_tests or ""
+
+    orig_code = ""
+    orig_tests = ""
+    if target_file and (workspace_dir / target_file).is_file():
+        orig_code = (workspace_dir / target_file).read_text(encoding="utf-8", errors="replace")
+    else:
+        src_blocks: list[str] = []
+        for path in sorted(workspace_dir.rglob("*.py")):
+            if any(part in SKIP_ARCHIVE_PARTS for part in path.parts):
+                continue
+            rel = path.relative_to(workspace_dir).as_posix()
+            name = path.name
+            if name.startswith("test_") or name.endswith("_test.py"):
+                continue
+            src_blocks.append(f"# === {rel} ===\n{path.read_text(encoding='utf-8', errors='replace')[:8000]}")
+            if len(src_blocks) >= 8:
+                break
+        orig_code = "\n\n".join(src_blocks)[:120_000]
+
+    if test_file and (workspace_dir / test_file).is_file():
+        orig_tests = (workspace_dir / test_file).read_text(encoding="utf-8", errors="replace")
+    else:
+        test_blocks: list[str] = []
+        for path in sorted(workspace_dir.rglob("*.py")):
+            if any(part in SKIP_ARCHIVE_PARTS for part in path.parts):
+                continue
+            name = path.name
+            if not (name.startswith("test_") or name.endswith("_test.py")):
+                continue
+            rel = path.relative_to(workspace_dir).as_posix()
+            test_blocks.append(f"# === {rel} ===\n{path.read_text(encoding='utf-8', errors='replace')[:8000]}")
+            if len(test_blocks) >= 6:
+                break
+        orig_tests = "\n\n".join(test_blocks)[:120_000]
+
+    return orig_code, orig_tests
+
+
+def _launch_healing_run(
+    body: CreateRunRequest,
+    request: Request,
+    raw_user_id: str | None,
+    zip_bytes: bytes | None = None,
+    zip_path: Path | None = None,
+) -> dict[str, str]:
+    if _is_emergency_paused():
+        raise HTTPException(
+            status_code=503,
+            detail="Agent engine temporarily paused for maintenance.",
+        )
+
+    _sweep_orphaned_workspaces()
+    client_ip = _get_client_ip(request)
+    now = time.time()
+    user_id = _resolve_tenant_user_id(request, raw_user_id)
+
+    thread_id = secrets.token_hex(16)
+    workspace_dir = Path(tempfile.mkdtemp(prefix=f"{WORKSPACE_PREFIX}{thread_id}_"))
+
+    try:
+        if zip_path is not None:
+            target_file, test_file, auto_hunt = _prepare_zip_path_workspace(
+                zip_path, workspace_dir
+            )
+        elif zip_bytes is not None:
+            target_file, test_file, auto_hunt = _prepare_zip_bytes_workspace(
+                zip_bytes, workspace_dir
+            )
+        elif body.scenario_id in ("custom", "zip", "github"):
+            target_file, test_file, auto_hunt = _prepare_custom_workspace(
+                body, workspace_dir
+            )
+        else:
+            scenario = SCENARIOS.get(body.scenario_id)
+            if not scenario:
+                raise HTTPException(
+                    status_code=404,
+                    detail=f"Unknown scenario_id '{body.scenario_id}'.",
+                )
+            shutil.copytree(scenario["dir"], workspace_dir, dirs_exist_ok=True)
+            target_file = scenario["target_file"]
+            test_file = scenario["test_file"]
+            auto_hunt = False
+
+        orig_code, orig_tests = _snapshot_workspace_inputs(
+            body, workspace_dir, target_file, test_file
+        )
+        repo_py_count = sum(1 for _ in workspace_dir.rglob("*.py"))
+
+        with RUNS_LOCK:
+            active_runs = _count_active_runs()
+            if active_runs >= MAX_CONCURRENT_RUNS:
+                raise HTTPException(
+                    status_code=429,
+                    detail="Server at capacity (2/2 active runs). Please retry in a few seconds.",
+                )
+
+            window = RATE_WINDOWS[client_ip]
+            cutoff = now - RATE_LIMIT_WINDOW_SECONDS
+            while window and window[0] <= cutoff:
+                window.popleft()
+            if len(window) >= RATE_LIMIT_MAX_RUNS:
+                retry_after = max(1, int(window[0] + RATE_LIMIT_WINDOW_SECONDS - now))
+                raise HTTPException(
+                    status_code=429,
+                    detail=(
+                        f"Rate limit exceeded (max {RATE_LIMIT_MAX_RUNS} runs per 10 minutes). "
+                        f"Please retry in {retry_after} seconds."
+                    ),
+                )
+
+            debug_id = create_debug_session(
+                user_id,
+                thread_id=thread_id,
+                scenario_id=body.scenario_id,
+                original_code=orig_code,
+                original_tests=orig_tests,
+                status="RUNNING",
+            )
+            run = RunRecord(
+                thread_id=thread_id,
+                scenario_id=body.scenario_id,
+                workspace_dir=workspace_dir,
+                user_id=user_id,
+                debug_id=debug_id,
+                repo_url=(body.repo_url or "").strip(),
+                py_files=repo_py_count,
+            )
+            RUNS[thread_id] = run
+            window.append(now)
+    except Exception:
+        _cleanup_workspace(workspace_dir)
+        raise
+
+    initial_state: AgentState = {
+        "repo_dir": str(workspace_dir),
+        "user_id": user_id,
+        "debug_id": debug_id,
+        "research_id": "",
+        "research_report": None,
+        "target_file": target_file,
+        "test_file": test_file,
+        "auto_hunt": auto_hunt,
+        "install_deps": (
+            bool(body.install_deps)
+            if body.install_deps is not None
+            else (
+                is_dep_install_allowed()
+                and (
+                    body.scenario_id in ("github", "zip")
+                    or bool(body.custom_files)
+                )
+            )
+        ),
+        "python_executable": "",
+        "env_cache_key": "",
+        "test_hashes": {},
+        "ignored_test_files": [],
+        "inspected_files": [],
+        "context_files": {},
+        "ci_logs": "",
+        "triage_report": None,
+        "file_contents": "",
+        "test_contents": "",
+        "current_patch": None,
+        "staged_patches": {},
+        "staged_explanations": [],
+        "solved_test_files": [],
+        "diff_text": "",
+        "patch_history": [],
+        "memory_hits": [],
+        "critic_report": None,
+        "safety_report": None,
+        "test_status": "PENDING",
+        "retry_count": 0,
+        "approved": None,
+        "final_status": "",
+        "started_at": time.time(),
+        "trace_events": [],
+    }
+
+    worker = threading.Thread(
+        target=_execute_run,
+        args=(run, initial_state),
+        daemon=True,
+    )
+    worker.start()
+    return {
+        "thread_id": thread_id,
+        "user_id": user_id,
+        "debug_id": debug_id,
+        "research_id": "",
+    }
+
+
+@app.post("/api/runs")
+def create_run(
+    body: CreateRunRequest,
+    request: Request,
+    x_aegis_user_id: str | None = Header(default=None, alias="X-Aegis-User-ID"),
+) -> dict[str, str]:
+    return _launch_healing_run(body, request, x_aegis_user_id)
+
+
+@app.post("/api/runs/upload")
+async def upload_zip_run(
+    request: Request,
+    install_deps: bool | None = None,
+    x_aegis_user_id: str | None = Header(default=None, alias="X-Aegis-User-ID"),
+    x_aegis_install_deps: str | None = Header(default=None, alias="X-Aegis-Install-Deps"),
+) -> dict[str, str]:
+    if _is_emergency_paused():
+        raise HTTPException(
+            status_code=503,
+            detail="Agent engine temporarily paused for maintenance.",
+        )
+
+    content_len = request.headers.get("content-length")
+    if content_len and content_len.isdigit() and int(content_len) > MAX_ARCHIVE_BYTES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Archive exceeds {MAX_ARCHIVE_BYTES // (1024 * 1024)} MB limit.",
+        )
+
+    fd, tmp_zip_str = tempfile.mkstemp(prefix="aegis_upload_", suffix=".zip")
+    os.close(fd)
+    tmp_zip = Path(tmp_zip_str)
+    total_bytes = 0
+    try:
+        with open(tmp_zip, "wb") as out_f:
+            async for chunk in request.stream():
+                if not chunk:
+                    continue
+                total_bytes += len(chunk)
+                if total_bytes > MAX_ARCHIVE_BYTES:
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"Archive exceeds {MAX_ARCHIVE_BYTES // (1024 * 1024)} MB limit.",
+                    )
+                out_f.write(chunk)
+
+        if total_bytes == 0:
+            raise HTTPException(status_code=400, detail="Please attach a non-empty .zip archive.")
+
+        resolved_install = install_deps
+        if resolved_install is None and x_aegis_install_deps is not None:
+            resolved_install = x_aegis_install_deps.strip().lower() in ("1", "true", "yes", "on")
+
+        return await asyncio.to_thread(
+            _launch_healing_run,
+            CreateRunRequest(scenario_id="zip", install_deps=resolved_install),
+            request,
+            x_aegis_user_id,
+            None,
+            tmp_zip,
+        )
+    finally:
+        tmp_zip.unlink(missing_ok=True)
+
+
+@app.post("/api/webhooks/github")
+async def github_webhook(
+    request: Request,
+    x_aegis_user_id: str | None = Header(default=None, alias="X-Aegis-User-ID"),
+    x_hub_signature_256: str | None = Header(default=None, alias="X-Hub-Signature-256"),
+) -> dict[str, str]:
+    raw_body = await request.body()
+    secret = os.getenv("GITHUB_WEBHOOK_SECRET", "").strip()
+    if secret:
+        expected_sig = "sha256=" + hmac.new(
+            secret.encode("utf-8"), raw_body, hashlib.sha256
+        ).hexdigest()
+        if not x_hub_signature_256 or not hmac.compare_digest(expected_sig, x_hub_signature_256):
+            raise HTTPException(status_code=401, detail="Invalid GitHub webhook signature.")
+
+    try:
+        payload = json.loads(raw_body.decode("utf-8") or "{}")
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise HTTPException(status_code=400, detail=f"Invalid JSON webhook payload: {exc}") from exc
+
+    repo_url = (
+        (payload.get("repository") or {}).get("html_url")
+        or (payload.get("repository") or {}).get("url")
+        or payload.get("repo_url")
+        or ""
+    ).strip()
+    if not repo_url:
+        raise HTTPException(
+            status_code=400,
+            detail="Webhook payload must contain repository.html_url or repo_url.",
+        )
+
+    ref = str(payload.get("ref") or "")
+    if ref.startswith("refs/heads/") and "/tree/" not in repo_url:
+        branch = ref[len("refs/heads/") :]
+        if re.fullmatch(r"[A-Za-z0-9_.-]+", branch):
+            repo_url = f"{repo_url.rstrip('/')}/tree/{branch}"
+
+    return _launch_healing_run(
+        CreateRunRequest(scenario_id="github", repo_url=repo_url),
+        request,
+        x_aegis_user_id,
+    )
+
+
+@app.get("/api/history")
+def get_user_history(
+    request: Request,
+    x_aegis_user_id: str | None = Header(default=None, alias="X-Aegis-User-ID"),
+) -> dict[str, Any]:
+    user_id = _resolve_tenant_user_id(request, x_aegis_user_id)
+    sessions = list_user_sessions(user_id, limit=25)
+    return {"user_id": user_id, "sessions": sessions}
+
+
+@app.delete("/api/history")
+def delete_user_history(
+    request: Request,
+    x_aegis_user_id: str | None = Header(default=None, alias="X-Aegis-User-ID"),
+) -> dict[str, Any]:
+    user_id = _resolve_tenant_user_id(request, x_aegis_user_id, strict_existing=True)
+    if not user_id:
+        return {"deleted_count": 0, "user_id": ""}
+    deleted_count = clear_user_history(user_id)
+    return {"deleted_count": deleted_count, "user_id": user_id}
+
+
+@app.get("/api/debug/{debug_id}")
+def get_user_debug_session(
+    debug_id: str,
+    request: Request,
+    x_aegis_user_id: str | None = Header(default=None, alias="X-Aegis-User-ID"),
+) -> dict[str, Any]:
+    user_id = _resolve_tenant_user_id(request, x_aegis_user_id, strict_existing=True)
+    if not user_id:
+        raise HTTPException(status_code=404, detail="Debug session not found.")
+    detail = get_debug_detail(user_id, debug_id)
+    if not detail:
+        raise HTTPException(status_code=404, detail="Debug session not found.")
+    return detail
+
+
+@app.delete("/api/debug/{debug_id}")
+def delete_user_debug_session(
+    debug_id: str,
+    request: Request,
+    x_aegis_user_id: str | None = Header(default=None, alias="X-Aegis-User-ID"),
+) -> dict[str, Any]:
+    user_id = _resolve_tenant_user_id(request, x_aegis_user_id, strict_existing=True)
+    if not user_id:
+        raise HTTPException(status_code=404, detail="Debug session not found.")
+    deleted = delete_debug_session(user_id, debug_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Debug session not found.")
+    return {"deleted": True, "debug_id": debug_id, "user_id": user_id}
+
+
+@app.get("/api/runs/{thread_id}/stream")
+async def stream_run(thread_id: str) -> StreamingResponse:
+    with RUNS_LOCK:
+        run = RUNS.get(thread_id)
+    if not run:
+        raise HTTPException(status_code=404, detail=f"Unknown thread_id '{thread_id}'.")
+
+    async def event_generator():
+        index = 0
+        while True:
+            event, signal = await asyncio.to_thread(_wait_next_event, run, index)
+            if signal == "DONE":
+                break
+            if signal == "KEEPALIVE":
+                yield ": keepalive\n\n"
+                continue
+            index += 1
+            yield f"data: {json.dumps(event)}\n\n"
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
+@app.post("/api/runs/{thread_id}/decision")
+def submit_decision(thread_id: str, body: DecisionRequest) -> dict[str, str]:
+    with RUNS_LOCK:
+        run = RUNS.get(thread_id)
+    if not run:
+        raise HTTPException(status_code=404, detail=f"Unknown thread_id '{thread_id}'.")
+
+    with run.condition:
+        if run.status != "PAUSED_FOR_APPROVAL":
+            raise HTTPException(
+                status_code=409,
+                detail=f"Run '{thread_id}' is not paused for approval (status={run.status}).",
+            )
+        run.status = "RUNNING"
+
+    worker = threading.Thread(
+        target=_execute_run,
+        args=(run, Command(resume=body.decision)),
+        daemon=True,
+    )
+    worker.start()
+    return {"thread_id": thread_id, "decision": body.decision, "status": "RESUMING"}
+
+
+@app.post("/api/runs/{thread_id}/cancel")
+def cancel_run(thread_id: str) -> dict[str, str]:
+    with RUNS_LOCK:
+        run = RUNS.get(thread_id)
+    if not run:
+        raise HTTPException(status_code=404, detail=f"Unknown thread_id '{thread_id}'.")
+
+    with run.condition:
+        if run.status in ("COMPLETED", "ESCALATED", "ERROR", "CANCELLED"):
+            return {"thread_id": thread_id, "status": run.status}
+        if run.status == "RUNNING":
+            raise HTTPException(
+                status_code=409,
+                detail="Cannot cancel while a node is actively executing; wait for pause or completion.",
+            )
+        run.status = "CANCELLED"
+        run.condition.notify_all()
+
+    update_debug_result(run.user_id, run.debug_id, status="CANCELLED")
+    _cleanup_workspace(run.workspace_dir)
+    return {"thread_id": thread_id, "status": "CANCELLED"}
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    port = int(os.getenv("PORT", "8000"))
+    uvicorn.run(app, host="0.0.0.0", port=port, proxy_headers=True)

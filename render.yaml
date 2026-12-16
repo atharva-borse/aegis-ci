@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: autonomous-ci-healer
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/health
+    envVars:
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: EMERGENCY_PAUSE
+        value: "false"
+      - key: ALLOW_DEP_INSTALL
+        value: "false"

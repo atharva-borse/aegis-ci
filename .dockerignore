@@ -1,0 +1,15 @@
+.env
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.git/
+checkpoints.db*
+fix_memory.db*
+deploy/
+.github/
+docker-compose.prod.yml
+docker-compose.yml
+deploy.ps1
+*.tar.gz
+data/
