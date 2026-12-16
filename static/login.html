@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sign in — AegisCI</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            display: ['"Plus Jakarta Sans"', "Inter", "system-ui", "sans-serif"],
+            sans: ["Inter", "system-ui", "sans-serif"],
+            mono: ['"JetBrains Mono"', "monospace"],
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    :root {
+      color-scheme: light;
+    }
+    body {
+      background-color: #F8F8F8;
+      background-image:
+        radial-gradient(ellipse 75% 45% at 50% 0%, rgba(24, 104, 219, 0.08), transparent 65%),
+        linear-gradient(to right, rgba(9, 30, 66, 0.03) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(9, 30, 66, 0.03) 1px, transparent 1px);
+      background-size: 100% 100%, 36px 36px, 36px 36px;
+      color: #101214;
+      font-family: "Inter", system-ui, sans-serif;
+    }
+    .atlassian-elevation {
+      background: #FFFFFF;
+      border: 1px solid #DDDEE1;
+      box-shadow:
+        0 12px 32px -8px rgba(9, 30, 66, 0.12),
+        0 2px 6px -1px rgba(9, 30, 66, 0.06),
+        0 0 1px 0 rgba(9, 30, 66, 0.25);
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col justify-between antialiased selection:bg-[#1868DB]/15 selection:text-[#101214]">
+  <!-- Matching Sticky White Topbar -->
+  <header class="bg-white border-b border-[#DDDEE1]">
+    <div class="max-w-[1440px] mx-auto pr-5 h-16 flex items-center justify-between">
+      <a href="/" class="flex items-center gap-3.5 h-full group">
+        <div class="w-16 h-16 bg-[#1868DB] group-hover:bg-[#0052CC] transition flex items-center justify-center shrink-0">
+          <svg class="w-7 h-7 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+            <path d="m9 12 2 2 4-4"/>
+          </svg>
+        </div>
+        <div class="flex items-center gap-2.5">
+          <span class="w-6 h-6 rounded-md bg-[#FCA700] flex items-center justify-center">
+            <svg class="w-3.5 h-3.5 text-[#101214]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
+            </svg>
+          </span>
+          <span class="font-display font-bold text-[17px] tracking-tight text-[#101214]">AegisCI</span>
+        </div>
+      </a>
+      <a href="/" class="px-4 py-1.5 rounded-full text-xs font-semibold text-[#1868DB] hover:bg-[#E9F2FF] transition">
+        ← Back to Workbench
+      </a>
+    </div>
+  </header>
+
+  <main class="flex-1 flex items-center justify-center px-5 py-10">
+    <div class="atlassian-elevation rounded-[24px] w-full max-w-md p-7 sm:p-8 space-y-5">
+      <div class="space-y-2 text-center">
+        <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#FFF7D6] border border-[#F5CD47] text-[11px] font-semibold text-[#7F5F01]">
+          Tenant-Isolated SQLite Debugging
+        </div>
+        <h1 id="auth-heading" class="font-display text-2xl font-bold tracking-tight text-[#101214]">Sign in to AegisCI</h1>
+        <p class="text-xs text-[#505258] leading-relaxed">
+          Your <span class="font-mono text-[#101214] bg-[#F1F2F4] px-1.5 py-0.5 rounded">debug_id</span> runs, diffs, and Deep Research dossiers live in your dedicated database.
+        </p>
+      </div>
+
+      <!-- Active signed-in card -->
+      <div id="signed-in-card" class="hidden rounded-2xl bg-[#F8FDFB] border border-[#BAF3DB] p-4 space-y-3">
+        <div class="flex items-center gap-3">
+          <img id="signed-in-avatar" src="" alt="" class="w-10 h-10 rounded-full border border-[#DDDEE1] hidden" />
+          <div id="signed-in-initial" class="w-10 h-10 rounded-full bg-[#1868DB] flex items-center justify-center text-sm font-bold text-white hidden"></div>
+          <div class="min-w-0 flex-1">
+            <div id="signed-in-name" class="text-sm font-bold text-[#101214] truncate"></div>
+            <div id="signed-in-email" class="text-xs font-mono text-[#505258] truncate"></div>
+          </div>
+          <span id="signed-in-provider" class="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-[#DCFFF1] text-[#1F845A] border border-[#BAF3DB]">Account</span>
+        </div>
+        <div class="flex items-center gap-2 pt-1">
+          <a href="/" class="flex-1 text-center py-2.5 px-3 rounded-full bg-[#1868DB] text-white hover:bg-[#0052CC] text-xs font-semibold transition">Open Workbench</a>
+          <button id="logout-btn" class="py-2.5 px-4 rounded-full bg-white hover:bg-[#F1F2F4] border border-[#DDDEE1] text-xs font-semibold text-[#101214] transition cursor-pointer">Sign out</button>
+        </div>
+      </div>
+
+      <!-- Auth Options Container -->
+      <div id="login-options" class="space-y-4">
+        <div class="grid grid-cols-2 p-1 rounded-full bg-[#F1F2F4] border border-[#DDDEE1]">
+          <button id="tab-signin" type="button" class="py-1.5 rounded-full text-xs font-semibold bg-[#101214] text-white transition cursor-pointer">Sign in</button>
+          <button id="tab-signup" type="button" class="py-1.5 rounded-full text-xs font-medium text-[#505258] hover:text-[#101214] transition cursor-pointer">Create account</button>
+        </div>
+
+        <!-- OAuth Buttons -->
+        <div class="space-y-2.5">
+          <div id="google-gsi-wrapper" class="hidden flex flex-col items-center justify-center min-h-[40px]"></div>
+
+          <button id="google-fallback-btn" type="button" class="w-full py-2.5 px-4 rounded-full bg-white hover:bg-[#F8F8F8] border border-[#DDDEE1] text-[#101214] text-xs font-semibold flex items-center justify-center gap-2.5 transition cursor-pointer shadow-2xs">
+            <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24">
+              <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"/>
+              <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z"/>
+              <path fill="#FBBC05" d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z"/>
+              <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"/>
+            </svg>
+            <span id="google-btn-label">Continue with Google</span>
+          </button>
+
+          <button id="github-auth-btn" type="button" class="w-full py-2.5 px-4 rounded-full bg-[#101214] hover:bg-[#292A2E] text-white text-xs font-semibold flex items-center justify-center gap-2.5 transition cursor-pointer">
+            <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="currentColor">
+              <path fill-rule="evenodd" clip-rule="evenodd" d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0 0 22 12.017C22 6.484 17.522 2 12 2Z"/>
+            </svg>
+            <span id="github-btn-label">Continue with GitHub</span>
+          </button>
+        </div>
+
+        <div id="oauth-setup-note" class="hidden rounded-xl bg-[#FFFDF5] border border-[#F5CD47] p-3.5 text-[11px] text-[#7F5F01] space-y-1.5 leading-relaxed">
+          <div id="oauth-setup-title" class="font-bold text-[#101214]">OAuth setup required in <code class="font-mono">.env</code></div>
+          <p id="oauth-setup-body"></p>
+        </div>
+
+        <div class="relative flex items-center py-0.5">
+          <div class="flex-grow border-t border-[#DDDEE1]"></div>
+          <span class="px-3 text-[11px] font-mono text-[#505258] uppercase">or continue with email</span>
+          <div class="flex-grow border-t border-[#DDDEE1]"></div>
+        </div>
+
+        <form id="email-auth-form" class="space-y-3">
+          <div id="auth-name-wrap" class="hidden space-y-1">
+            <label for="auth-name" class="block text-xs font-semibold text-[#101214]">Full name</label>
+            <input id="auth-name" type="text" autocomplete="name" placeholder="Atharva Borse" class="w-full h-11 bg-white border border-[#8590A2] rounded-full px-4 text-xs text-[#101214] placeholder-[#6B6E76] focus:outline-none focus:border-[#1868DB] focus:ring-2 focus:ring-[#1868DB]/20" />
+          </div>
+          <div class="space-y-1">
+            <label for="auth-email" class="block text-xs font-semibold text-[#101214]">Work or personal email</label>
+            <input id="auth-email" type="email" required autocomplete="email" placeholder="you@company.com" class="w-full h-11 bg-white border border-[#8590A2] rounded-full px-4 text-xs text-[#101214] placeholder-[#6B6E76] focus:outline-none focus:border-[#1868DB] focus:ring-2 focus:ring-[#1868DB]/20" />
+          </div>
+          <div class="space-y-1">
+            <label for="auth-password" class="block text-xs font-semibold text-[#101214]">Password</label>
+            <div class="relative">
+              <input id="auth-password" type="password" required minlength="8" autocomplete="current-password" placeholder="At least 8 characters" class="w-full h-11 bg-white border border-[#8590A2] rounded-full pl-4 pr-16 text-xs text-[#101214] placeholder-[#6B6E76] focus:outline-none focus:border-[#1868DB] focus:ring-2 focus:ring-[#1868DB]/20" />
+              <button id="toggle-pw-btn" type="button" class="absolute right-4 top-1/2 -translate-y-1/2 text-[11px] font-mono font-semibold text-[#505258] hover:text-[#1868DB] cursor-pointer">Show</button>
+            </div>
+          </div>
+
+          <div id="auth-error-box" class="hidden rounded-xl bg-[#FFECEB] border border-[#F87168] p-3 text-xs text-[#AE2E24]"></div>
+
+          <button id="email-submit-btn" type="submit" class="w-full h-11 rounded-full bg-[#1868DB] hover:bg-[#0052CC] disabled:opacity-50 text-xs font-semibold text-white transition cursor-pointer shadow-sm">
+            Sign in with Email
+          </button>
+        </form>
+
+        <div class="pt-2 border-t border-[#EBECF0]">
+          <button id="guest-btn" type="button" class="w-full py-2.5 px-4 rounded-full bg-[#F8F8F8] hover:bg-[#F1F2F4] border border-[#DDDEE1] text-xs font-semibold text-[#292A2E] transition cursor-pointer">
+            Continue in Isolated Guest Workspace →
+          </button>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <footer class="max-w-5xl w-full mx-auto px-6 py-6 text-center text-[11px] font-mono text-[#505258]">
+    Per-user DB isolation: <span class="text-[#101214]">data/users/usr_&lt;id&gt;.db</span>
+  </footer>
+
+  <script>
+    const USER_ID_KEY = "aegis_user_id";
+    const USER_ID_RE = /^usr_[a-f0-9]{16}$/;
+    let authMode = "signin";
+    let githubEnabled = false;
+    let googleEnabled = false;
+
+    const OAUTH_ERRORS = {
+      github_not_configured: "Add GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET to .env to enable GitHub OAuth.",
+      github_denied: "GitHub authorization was cancelled.",
+      github_invalid_state: "GitHub OAuth state mismatch. Please try signing in again.",
+      github_token_failed: "Could not complete GitHub OAuth token exchange.",
+      github_exchange_failed: "Failed to verify your GitHub profile.",
+      github_user_missing: "GitHub did not return a user ID.",
+    };
+
+    function getLocalUserId() {
+      const id = localStorage.getItem(USER_ID_KEY) || "";
+      return USER_ID_RE.test(id) ? id : "";
+    }
+
+    function showError(msg) {
+      const box = document.getElementById("auth-error-box");
+      box.textContent = msg;
+      box.classList.remove("hidden");
+    }
+
+    function clearError() {
+      document.getElementById("auth-error-box").classList.add("hidden");
+    }
+
+    function switchAuthMode(mode) {
+      authMode = mode;
+      clearError();
+      const isSignup = mode === "signup";
+      document.getElementById("tab-signin").className = isSignup
+        ? "py-1.5 rounded-full text-xs font-medium text-[#505258] hover:text-[#101214] transition cursor-pointer"
+        : "py-1.5 rounded-full text-xs font-semibold bg-[#101214] text-white transition cursor-pointer";
+      document.getElementById("tab-signup").className = isSignup
+        ? "py-1.5 rounded-full text-xs font-semibold bg-[#101214] text-white transition cursor-pointer"
+        : "py-1.5 rounded-full text-xs font-medium text-[#505258] hover:text-[#101214] transition cursor-pointer";
+      document.getElementById("auth-heading").textContent = isSignup ? "Create your AegisCI account" : "Sign in to AegisCI";
+      document.getElementById("auth-name-wrap").classList.toggle("hidden", !isSignup);
+      document.getElementById("auth-password").setAttribute("autocomplete", isSignup ? "new-password" : "current-password");
+      document.getElementById("email-submit-btn").textContent = isSignup ? "Create Account" : "Sign in with Email";
+      document.getElementById("google-btn-label").textContent = isSignup ? "Sign up with Google" : "Continue with Google";
+      document.getElementById("github-btn-label").textContent = isSignup ? "Sign up with GitHub" : "Continue with GitHub";
+    }
+
+    async function handleGoogleCredential(response) {
+      clearError();
+      try {
+        const res = await fetch("/api/auth/google", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ credential: response.credential }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "Google sign-in failed.");
+        if (data.user_id) localStorage.setItem(USER_ID_KEY, data.user_id);
+        window.location.href = "/";
+      } catch (err) {
+        showError(err.message);
+      }
+    }
+
+    function initGoogleGsi(clientId) {
+      const wrapper = document.getElementById("google-gsi-wrapper");
+      const fallbackBtn = document.getElementById("google-fallback-btn");
+      const script = document.createElement("script");
+      script.src = "https://accounts.google.com/gsi/client";
+      script.async = true;
+      script.defer = true;
+      script.onload = () => {
+        if (!window.google?.accounts?.id) return;
+        window.google.accounts.id.initialize({
+          client_id: clientId,
+          callback: handleGoogleCredential,
+        });
+        wrapper.classList.remove("hidden");
+        fallbackBtn.classList.add("hidden");
+        window.google.accounts.id.renderButton(wrapper, {
+          theme: "outline",
+          size: "large",
+          width: 360,
+          text: "continue_with",
+          shape: "pill",
+        });
+      };
+      script.onerror = () => showError("Could not load Google Sign-In script.");
+      document.head.appendChild(script);
+    }
+
+    async function bootAuth() {
+      const urlErr = new URLSearchParams(window.location.search).get("error");
+      if (urlErr) showError(OAUTH_ERRORS[urlErr] || "Authentication error.");
+
+      try {
+        const existingId = getLocalUserId();
+        const res = await fetch("/api/auth/me", {
+          headers: existingId ? { "X-Aegis-User-ID": existingId } : {},
+        });
+        const data = await res.json();
+        googleEnabled = Boolean(data.google_enabled);
+        githubEnabled = Boolean(data.github_enabled);
+
+        if (data.authenticated && ["google", "github", "email"].includes(data.provider) && data.user) {
+          if (data.user.user_id) localStorage.setItem(USER_ID_KEY, data.user.user_id);
+          document.getElementById("signed-in-card").classList.remove("hidden");
+          document.getElementById("login-options").classList.add("hidden");
+          const name = data.user.name || "Developer";
+          document.getElementById("signed-in-name").textContent = name;
+          document.getElementById("signed-in-email").textContent = data.user.email || data.user.user_id;
+          const labels = { google: "Google", github: "GitHub", email: "Email" };
+          document.getElementById("signed-in-provider").textContent = labels[data.provider] || "Account";
+          if (data.user.picture) {
+            const img = document.getElementById("signed-in-avatar");
+            img.src = data.user.picture;
+            img.classList.remove("hidden");
+          } else {
+            const init = document.getElementById("signed-in-initial");
+            init.textContent = name.trim().charAt(0).toUpperCase() || "A";
+            init.classList.remove("hidden");
+          }
+          return;
+        }
+        if (data.google_enabled && data.google_client_id) {
+          initGoogleGsi(data.google_client_id);
+        }
+      } catch {}
+    }
+
+    document.getElementById("tab-signin").addEventListener("click", () => switchAuthMode("signin"));
+    document.getElementById("tab-signup").addEventListener("click", () => switchAuthMode("signup"));
+
+    document.getElementById("toggle-pw-btn").addEventListener("click", (e) => {
+      const pw = document.getElementById("auth-password");
+      const show = pw.type === "password";
+      pw.type = show ? "text" : "password";
+      e.currentTarget.textContent = show ? "Hide" : "Show";
+    });
+
+    document.getElementById("google-fallback-btn").addEventListener("click", () => {
+      const note = document.getElementById("oauth-setup-note");
+      document.getElementById("oauth-setup-title").textContent = "Google OAuth Client ID not configured in .env";
+      document.getElementById("oauth-setup-body").textContent =
+        `Set GOOGLE_CLIENT_ID=your-id.apps.googleusercontent.com in .env (with Authorized JS Origin ${window.location.origin}) and restart uvicorn — or create an account below with Email & Password.`;
+      note.classList.remove("hidden");
+    });
+
+    document.getElementById("github-auth-btn").addEventListener("click", () => {
+      if (githubEnabled) {
+        window.location.href = "/api/auth/github/start";
+        return;
+      }
+      const note = document.getElementById("oauth-setup-note");
+      document.getElementById("oauth-setup-title").textContent = "GitHub OAuth App not configured in .env";
+      document.getElementById("oauth-setup-body").textContent =
+        `Create a GitHub OAuth App with callback URL ${window.location.origin}/api/auth/github/callback, set GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET in .env, and restart uvicorn — or sign up below with Email & Password.`;
+      note.classList.remove("hidden");
+    });
+
+    document.getElementById("email-auth-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      clearError();
+      const submitBtn = document.getElementById("email-submit-btn");
+      const email = document.getElementById("auth-email").value.trim();
+      const password = document.getElementById("auth-password").value;
+      const name = document.getElementById("auth-name").value.trim();
+      submitBtn.disabled = true;
+      try {
+        const endpoint = authMode === "signup" ? "/api/auth/signup" : "/api/auth/login";
+        const body = authMode === "signup" ? { name, email, password } : { email, password };
+        const res = await fetch(endpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "Authentication failed.");
+        if (data.user_id) localStorage.setItem(USER_ID_KEY, data.user_id);
+        window.location.href = "/";
+      } catch (err) {
+        showError(err.message);
+        submitBtn.disabled = false;
+      }
+    });
+
+    document.getElementById("guest-btn").addEventListener("click", async () => {
+      clearError();
+      try {
+        const existingId = getLocalUserId();
+        const res = await fetch("/api/auth/guest", {
+          method: "POST",
+          headers: existingId ? { "X-Aegis-User-ID": existingId } : {},
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "Could not start guest workspace.");
+        if (data.user_id) localStorage.setItem(USER_ID_KEY, data.user_id);
+        window.location.href = "/";
+      } catch (err) {
+        showError(err.message);
+      }
+    });
+
+    document.getElementById("logout-btn").addEventListener("click", async () => {
+      await fetch("/api/auth/logout", { method: "POST" });
+      window.location.reload();
+    });
+
+    bootAuth();
+  </script>
+</body>
+</html>

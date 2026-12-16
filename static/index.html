@@ -1,0 +1,2506 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AegisCI — Autonomous Self-Healing CI Platform</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            display: ['"Plus Jakarta Sans"', 'Inter', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+            sans: ['Inter', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+            mono: ['"JetBrains Mono"', 'ui-monospace', 'SFMono-Regular', 'monospace'],
+          },
+          colors: {
+            brand: {
+              blue: '#1868DB',
+              blueDark: '#0052CC',
+              gold: '#FCA700',
+              goldHover: '#E59700',
+              ink: '#101214',
+              body: '#292A2E',
+              subtle: '#505258',
+              surface: '#F8F8F8',
+              border: '#DDDEE1',
+            },
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    :root {
+      color-scheme: light;
+    }
+    html {
+      scroll-behavior: smooth;
+    }
+    body {
+      background-color: #FFFFFF;
+      color: #101214;
+      font-family: 'Inter', ui-sans-serif, system-ui, sans-serif;
+    }
+    .hero-grid-aura {
+      background-image:
+        radial-gradient(circle at 50% 42%, rgba(24, 104, 219, 0.08) 0%, rgba(255, 255, 255, 0) 64%),
+        linear-gradient(to right, rgba(9, 30, 66, 0.045) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(9, 30, 66, 0.045) 1px, transparent 1px);
+      background-size: 100% 100%, 36px 36px, 36px 36px;
+      mask-image: radial-gradient(ellipse 75% 70% at 50% 48%, #000 58%, transparent 100%);
+    }
+    .card-grid-warm {
+      background-color: #FFFDF5;
+      background-image:
+        linear-gradient(to right, rgba(252, 167, 0, 0.14) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(252, 167, 0, 0.14) 1px, transparent 1px);
+      background-size: 28px 28px;
+    }
+    .card-grid-cool {
+      background-color: #F7F9FC;
+      background-image:
+        linear-gradient(to right, rgba(24, 104, 219, 0.08) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(24, 104, 219, 0.08) 1px, transparent 1px);
+      background-size: 28px 28px;
+    }
+    .atlassian-elevation {
+      box-shadow:
+        0 12px 32px -8px rgba(9, 30, 66, 0.14),
+        0 2px 6px -1px rgba(9, 30, 66, 0.06),
+        0 0 1px 0 rgba(9, 30, 66, 0.28);
+    }
+    .atlassian-card {
+      background: #FFFFFF;
+      border: 1px solid #DDDEE1;
+      box-shadow: 0 1px 2px rgba(9, 30, 66, 0.05);
+    }
+    .atlassian-subcard {
+      background: #F8F8F8;
+      border: 1px solid #E5E6E8;
+    }
+    .gold-marker {
+      display: inline-block;
+      background: #FCA700;
+      color: #101214;
+      padding: 2px 10px;
+      border-radius: 6px;
+      font-weight: 800;
+      transform: rotate(-1.2deg);
+      box-shadow: 0 2px 0 rgba(16, 18, 20, 0.08);
+    }
+    .ai-glow-frame {
+      position: relative;
+      background: #101214;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+    }
+    .ai-glow-inner {
+      position: relative;
+      background: #16181D;
+      border-radius: 14px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      box-shadow:
+        0 0 0 1px rgba(24, 104, 219, 0.35),
+        0 0 26px -6px rgba(252, 167, 0, 0.24),
+        0 0 28px -8px rgba(24, 104, 219, 0.35);
+    }
+    .code-surface {
+      background: #0F1419;
+      color: #E6EDF3;
+      border: 1px solid #242B35;
+    }
+    ::-webkit-scrollbar {
+      width: 7px;
+      height: 7px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(16, 18, 20, 0.18);
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: rgba(16, 18, 20, 0.32);
+    }
+  </style>
+</head>
+<body class="min-h-screen antialiased selection:bg-[#1868DB]/15 selection:text-[#101214]">
+  <!-- Sticky Crisp White Enterprise Header -->
+  <nav class="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-[#DDDEE1]">
+    <div class="max-w-[1440px] mx-auto pr-4 sm:pr-5 h-14 sm:h-16 flex items-center justify-between gap-3">
+      <!-- Left Edge Brand Block + Wordmark -->
+      <div class="flex items-center gap-4 sm:gap-6 h-full min-w-0">
+        <a href="#top" onclick="switchTab('console')" class="flex items-center gap-2.5 sm:gap-3.5 h-full group shrink-0">
+          <div class="w-12 sm:w-16 h-14 sm:h-16 bg-[#1868DB] group-hover:bg-[#0052CC] transition flex items-center justify-center shrink-0">
+            <svg class="w-6 h-6 sm:w-7 sm:h-7 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+              <path d="m9 12 2 2 4-4"/>
+            </svg>
+          </div>
+          <div class="flex items-center gap-2">
+            <span class="w-6 h-6 rounded-md bg-[#FCA700] flex items-center justify-center shadow-xs">
+              <svg class="w-3.5 h-3.5 text-[#101214]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
+              </svg>
+            </span>
+            <span class="font-display text-[17px] font-bold tracking-tight text-[#101214]">AegisCI</span>
+            <span class="hidden sm:inline-flex px-2 py-0.5 rounded-full bg-[#F1F2F4] border border-[#DDDEE1] text-[10px] font-mono font-medium text-[#505258]">v1.0</span>
+          </div>
+        </a>
+
+        <!-- Primary Navigation Links -->
+        <div class="hidden md:flex items-center gap-1">
+          <button data-tab="console" class="nav-tab px-3 py-1.5 rounded-lg text-[13px] font-semibold transition cursor-pointer bg-[#E9F2FF] text-[#1868DB]">
+            Workbench
+          </button>
+          <a href="#platform-capabilities" onclick="switchTab('console')" class="px-3 py-1.5 rounded-lg text-[13px] font-medium text-[#292A2E] hover:bg-[#F1F2F4] hover:text-[#101214] transition">
+            Capabilities
+          </a>
+          <button data-tab="history" class="nav-tab px-3 py-1.5 rounded-lg text-[13px] font-medium transition cursor-pointer text-[#292A2E] hover:bg-[#F1F2F4] hover:text-[#101214]">
+            My History
+          </button>
+          <button data-tab="memory" class="nav-tab px-3 py-1.5 rounded-lg text-[13px] font-medium transition cursor-pointer text-[#292A2E] hover:bg-[#F1F2F4] hover:text-[#101214]">
+            Fix Memory
+          </button>
+          <button data-tab="api" class="nav-tab px-3 py-1.5 rounded-lg text-[13px] font-medium transition cursor-pointer text-[#292A2E] hover:bg-[#F1F2F4] hover:text-[#101214]">
+            API &amp; CLI
+          </button>
+        </div>
+      </div>
+
+      <!-- Right Status + Clean Auth Control -->
+      <div class="flex items-center gap-2.5 sm:gap-3 shrink-0">
+        <div id="health-pill" class="hidden sm:flex items-center gap-2 px-2.5 sm:px-3 py-1 rounded-full text-xs font-medium text-[#1F845A] bg-[#DCFFF1] border border-[#BAF3DB]">
+          <span id="health-dot" class="w-2 h-2 rounded-full bg-[#22A06B]"></span>
+          <span id="health-text">Operational</span>
+        </div>
+        <div class="hidden sm:block h-5 w-px bg-[#DDDEE1]"></div>
+        <div id="auth-nav-slot" class="flex items-center gap-2">
+          <a href="/login" class="px-3.5 py-1.5 rounded-full text-[13px] font-semibold text-[#101214] hover:bg-[#F1F2F4] transition">
+            Sign in
+          </a>
+        </div>
+      </div>
+    </div>
+
+    <!-- Clean Mobile Sub-Row Nav (Zero Horizontal Clipping at 390px) -->
+    <div class="flex md:hidden items-center justify-around gap-1 px-3 py-1.5 bg-[#F8F8F8] border-t border-[#EBECF0]">
+      <button data-tab="console" class="nav-tab px-2.5 py-1 rounded-full text-xs font-semibold cursor-pointer bg-[#E9F2FF] text-[#1868DB]">Workbench</button>
+      <button data-tab="history" class="nav-tab px-2.5 py-1 rounded-full text-xs font-medium cursor-pointer text-[#292A2E]">History</button>
+      <button data-tab="memory" class="nav-tab px-2.5 py-1 rounded-full text-xs font-medium cursor-pointer text-[#292A2E]">Memory</button>
+      <button data-tab="api" class="nav-tab px-2.5 py-1 rounded-full text-xs font-medium cursor-pointer text-[#292A2E]">API</button>
+    </div>
+  </nav>
+
+  <!-- TAB 1: WORKBENCH + ENTERPRISE PLATFORM EXPERIENCE -->
+  <section id="view-console">
+    <!-- Hero Band -->
+    <div id="top" class="max-w-[1220px] mx-auto px-5 pt-10 sm:pt-14 pb-8">
+      <div class="grid grid-cols-1 lg:grid-cols-[1.15fr_0.85fr] gap-8 lg:gap-12 items-center">
+        <!-- Left Hero Editorial -->
+        <div class="space-y-5">
+          <div class="inline-flex items-center gap-2 text-xs font-semibold tracking-wider uppercase text-[#505258]">
+            <span>Part of</span>
+            <span class="gold-marker text-[11px] tracking-wide uppercase">Autonomous</span>
+            <span>Verification Suite</span>
+          </div>
+
+          <h1 class="font-display text-4xl sm:text-[50px] lg:text-[54px] font-extrabold tracking-[-0.03em] text-[#101214] leading-[1.06]">
+            Ship verified fixes. Zero regressions.
+          </h1>
+
+          <p class="text-base sm:text-[18px] text-[#292A2E] leading-relaxed max-w-xl">
+            Eliminate broken CI loops for good. AegisCI localizes root causes across repositories, provisions isolated runtimes, and proves every patch against cryptographic SHA-256 test guards.
+          </p>
+
+          <div class="flex flex-wrap items-center gap-5 pt-1">
+            <a href="#studio-window" class="inline-flex items-center gap-2 text-[15px] font-semibold text-[#1868DB] hover:text-[#0052CC] transition group">
+              <span>Jump to live workbench</span>
+              <span class="group-hover:translate-y-0.5 transition">↓</span>
+            </a>
+            <button type="button" onclick="selectShowcaseTab('pipeline')" class="inline-flex items-center gap-1.5 text-[15px] font-semibold text-[#292A2E] hover:text-[#1868DB] transition cursor-pointer">
+              <span>Inspect 7-stage graph</span>
+              <span>→</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Right Quick-Launch / Workspace Card -->
+        <div class="bg-white rounded-3xl border border-[#DDDEE1] p-6 atlassian-elevation space-y-4">
+          <div class="space-y-1">
+            <label for="hero-repo-input" class="block text-xs font-semibold text-[#101214]">
+              Audit a public GitHub repository
+            </label>
+            <input
+              id="hero-repo-input"
+              type="url"
+              placeholder="https://github.com/owner/repo"
+              class="w-full h-11 rounded-full bg-white border border-[#8590A2] focus:border-[#1868DB] focus:ring-2 focus:ring-[#1868DB]/20 px-4 text-sm text-[#101214] placeholder-[#6B6E76] focus:outline-none transition"
+            />
+            <p class="text-[11px] text-[#505258] pl-1">
+              Runs in an isolated workspace with optional cached PyPI / ML dependency resolution.
+            </p>
+          </div>
+
+          <button
+            id="hero-launch-btn"
+            type="button"
+            class="w-full h-11 rounded-full bg-[#1868DB] hover:bg-[#0052CC] text-white text-sm font-semibold transition cursor-pointer shadow-sm"
+          >
+            Analyze &amp; Heal Repository
+          </button>
+
+          <div class="relative flex items-center py-0.5">
+            <div class="flex-grow border-t border-[#DDDEE1]"></div>
+            <span class="px-3 text-xs text-[#505258]">Or try an instant bug sample</span>
+            <div class="flex-grow border-t border-[#DDDEE1]"></div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2.5">
+            <button type="button" data-quick-sample="float_billing" class="quick-sample-btn h-10 px-3 rounded-full border border-[#DDDEE1] bg-white hover:bg-[#F8F8F8] hover:border-[#8590A2] text-xs font-semibold text-[#101214] flex items-center justify-center gap-2 transition cursor-pointer">
+              <span class="w-2 h-2 rounded-full bg-[#1868DB]"></span>
+              <span>Float Billing</span>
+            </button>
+            <button type="button" data-quick-sample="mutable_default" class="quick-sample-btn h-10 px-3 rounded-full border border-[#DDDEE1] bg-white hover:bg-[#F8F8F8] hover:border-[#8590A2] text-xs font-semibold text-[#101214] flex items-center justify-center gap-2 transition cursor-pointer">
+              <span class="w-2 h-2 rounded-full bg-[#FCA700]"></span>
+              <span>Mutable Default</span>
+            </button>
+            <button type="button" data-quick-sample="moving_average" class="quick-sample-btn h-10 px-3 rounded-full border border-[#DDDEE1] bg-white hover:bg-[#F8F8F8] hover:border-[#8590A2] text-xs font-semibold text-[#101214] flex items-center justify-center gap-2 transition cursor-pointer">
+              <span class="w-2 h-2 rounded-full bg-[#22A06B]"></span>
+              <span>Sliding Window</span>
+            </button>
+            <button type="button" data-quick-sample="code_only_bug" class="quick-sample-btn h-10 px-3 rounded-full border border-[#DDDEE1] bg-white hover:bg-[#F8F8F8] hover:border-[#8590A2] text-xs font-semibold text-[#101214] flex items-center justify-center gap-2 transition cursor-pointer">
+              <span class="w-2 h-2 rounded-full bg-[#AF59E1]"></span>
+              <span>Auto-Generate Tests</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Interactive Mode Pill Switcher + Floating App Window over Radial Grid Aura -->
+    <div id="studio-window" class="relative pt-4 pb-14">
+      <div class="hero-grid-aura absolute inset-x-0 top-0 h-[520px] pointer-events-none"></div>
+
+      <div class="relative max-w-[1400px] mx-auto px-4 sm:px-6 space-y-6">
+        <!-- Centered Segmented Pill Switcher -->
+        <div class="flex justify-center">
+          <div class="inline-flex flex-wrap items-center justify-center gap-1 p-1.5 rounded-full bg-white border border-[#DDDEE1] shadow-sm">
+            <button type="button" data-showcase="workbench" class="showcase-pill px-4 sm:px-5 py-2 rounded-full text-xs sm:text-[13px] font-semibold transition cursor-pointer bg-[#101214] text-white">
+              Live Workbench
+            </button>
+            <button type="button" data-showcase="pipeline" class="showcase-pill px-4 sm:px-5 py-2 rounded-full text-xs sm:text-[13px] font-semibold transition cursor-pointer text-[#292A2E] hover:text-[#101214] hover:bg-[#F1F2F4]">
+              7-Stage Pipeline
+            </button>
+            <button type="button" data-showcase="critic" class="showcase-pill px-4 sm:px-5 py-2 rounded-full text-xs sm:text-[13px] font-semibold transition cursor-pointer text-[#292A2E] hover:text-[#101214] hover:bg-[#F1F2F4]">
+              Adversarial Critic
+            </button>
+            <button type="button" data-showcase="isolation" class="showcase-pill px-4 sm:px-5 py-2 rounded-full text-xs sm:text-[13px] font-semibold transition cursor-pointer text-[#292A2E] hover:text-[#101214] hover:bg-[#F1F2F4]">
+              Stack Sandbox
+            </button>
+          </div>
+        </div>
+
+        <!-- Elevated Enterprise SaaS Application Frame -->
+        <div class="bg-white rounded-[24px] border border-[#DDDEE1] atlassian-elevation overflow-hidden">
+          <!-- Studio Window Chrome Bar -->
+          <div class="px-5 py-3 bg-[#F8F8F8] border-b border-[#DDDEE1] flex items-center justify-between gap-4 flex-wrap">
+            <div class="flex items-center gap-3">
+              <span class="w-6 h-6 rounded-md bg-[#FCA700] flex items-center justify-center">
+                <svg class="w-3.5 h-3.5 text-[#101214]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+                  <polyline points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
+                </svg>
+              </span>
+              <span class="text-sm font-semibold text-[#101214]">AegisCI Verification Studio</span>
+              <span class="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white border border-[#DDDEE1] text-[11px] font-mono text-[#505258]">
+                <span class="w-1.5 h-1.5 rounded-full bg-[#22A06B]"></span>
+                SHA-256 Immutable Tests
+              </span>
+            </div>
+
+            <div class="flex items-center gap-2 flex-wrap">
+              <span id="badge-user-id" class="px-2.5 py-1 rounded-full text-[11px] font-mono bg-white text-[#292A2E] border border-[#DDDEE1]" title="Isolated Tenant User ID"></span>
+              <span id="badge-debug-id" class="hidden px-2.5 py-1 rounded-full text-[11px] font-mono bg-[#E9F2FF] text-[#1868DB] border border-[#CCE0FF]" title="Unique Debug Run ID"></span>
+              <span id="badge-research-id" class="hidden px-2.5 py-1 rounded-full text-[11px] font-mono bg-[#F3E8FF] text-[#6E5DC6] border border-[#DFD8FD]" title="Deep Research Dossier ID"></span>
+              <span id="thread-label" class="hidden px-2.5 py-1 rounded-full text-[11px] font-mono bg-[#F1F2F4] text-[#505258]"></span>
+            </div>
+          </div>
+
+          <!-- SHOWCASE PANE 1: REAL LIVE INTERACTIVE WORKBENCH -->
+          <div id="showcase-pane-workbench" class="p-4 sm:p-6 bg-[#FFFFFF]">
+            <div class="grid grid-cols-1 lg:grid-cols-[440px_minmax(0,1fr)] gap-5 items-start">
+              <!-- Left IDE Submission Card -->
+              <aside class="atlassian-subcard rounded-2xl overflow-hidden flex flex-col">
+                <!-- Source Mode Switcher + Examples Dropdown -->
+                <div class="px-3.5 py-2.5 bg-white border-b border-[#DDDEE1] flex items-center justify-between flex-wrap gap-2">
+                  <div class="flex items-center gap-1">
+                    <button type="button" data-mode="custom" class="mode-tab px-3 py-1.5 rounded-full text-xs font-semibold transition cursor-pointer bg-[#101214] text-white">
+                      Code
+                    </button>
+                    <button type="button" data-mode="zip" class="mode-tab px-3 py-1.5 rounded-full text-xs font-medium transition cursor-pointer text-[#505258] hover:text-[#101214] hover:bg-[#F1F2F4]">
+                      Archive (.zip)
+                    </button>
+                    <button type="button" data-mode="github" class="mode-tab px-3 py-1.5 rounded-full text-xs font-medium transition cursor-pointer text-[#505258] hover:text-[#101214] hover:bg-[#F1F2F4]">
+                      GitHub
+                    </button>
+                  </div>
+
+                  <div class="relative">
+                    <select id="examples-select" aria-label="Load example" class="bg-white border border-[#DDDEE1] rounded-lg px-2.5 py-1 text-[11px] font-semibold text-[#292A2E] focus:outline-none focus:ring-2 focus:ring-[#1868DB]/30 cursor-pointer">
+                      <option value="">Examples ▾</option>
+                      <optgroup label="Custom Code Templates">
+                        <option value="sample:code_only_bug">Discount Logic (No Tests)</option>
+                        <option value="sample:mutable_default">Mutable Default Leak</option>
+                        <option value="sample:float_billing">Float Billing Precision</option>
+                        <option value="sample:moving_average">Sliding Window Off-by-One</option>
+                      </optgroup>
+                      <optgroup label="Sample Repositories" id="sample-repos-optgroup"></optgroup>
+                    </select>
+                  </div>
+                </div>
+
+                <!-- MODE 1: IDE CODE / MULTI-FILE ATTACH -->
+                <div id="panel-mode-custom" class="flex flex-col">
+                  <div class="px-3.5 pt-2.5 pb-2 bg-[#F8F8F8] border-b border-[#DDDEE1] flex items-center justify-between flex-wrap gap-2">
+                    <div class="flex items-center gap-1.5">
+                      <button type="button" id="editor-tab-code" class="px-2.5 py-1 rounded-md text-[11px] font-mono transition cursor-pointer bg-[#E9F2FF] text-[#1868DB] border border-[#CCE0FF] font-semibold">
+                        solution.py
+                      </button>
+                      <button type="button" id="editor-tab-tests" class="px-2.5 py-1 rounded-md text-[11px] font-mono transition cursor-pointer text-[#505258] hover:text-[#101214] flex items-center gap-1.5">
+                        <span>test_solution.py</span>
+                        <span id="test-auto-pill" class="px-1.5 py-0.2 rounded text-[9px] bg-[#DCFFF1] text-[#1F845A] border border-[#BAF3DB]">Auto</span>
+                      </button>
+                    </div>
+
+                    <div class="flex items-center gap-1.5">
+                      <label class="px-2 py-1 rounded-md text-[11px] font-medium text-[#292A2E] hover:text-[#101214] bg-white hover:bg-[#F1F2F4] border border-[#DDDEE1] cursor-pointer transition flex items-center gap-1">
+                        <input id="py-file-input" type="file" multiple accept=".py" class="hidden" />
+                        <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
+                        <span>Attach .py</span>
+                      </label>
+                      <label class="px-2 py-1 rounded-md text-[11px] font-medium text-[#292A2E] hover:text-[#101214] bg-white hover:bg-[#F1F2F4] border border-[#DDDEE1] cursor-pointer transition">
+                        <input id="dir-file-input" type="file" webkitdirectory multiple class="hidden" />
+                        <span>Folder</span>
+                      </label>
+                    </div>
+                  </div>
+
+                  <div id="attached-files-bar" class="hidden m-3 bg-white border border-[#DDDEE1] rounded-xl p-3 space-y-2">
+                    <div class="flex items-center justify-between">
+                      <span class="text-[11px] font-mono font-semibold text-[#1868DB]">Attached Repository Files</span>
+                      <button type="button" id="clear-attached-btn" class="text-[11px] font-mono text-[#505258] hover:text-[#101214] cursor-pointer">Clear</button>
+                    </div>
+                    <div id="attached-files-list" class="flex flex-wrap gap-1.5"></div>
+                  </div>
+
+                  <div id="editor-code-pane" class="p-3 space-y-2">
+                    <textarea id="custom-code-input" rows="15" spellcheck="false" placeholder="# Paste any Python code here to audit & heal..." class="w-full code-surface rounded-xl p-3.5 text-xs font-mono placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-[#1868DB]/50 leading-relaxed resize-y"></textarea>
+                    <div class="flex items-center justify-between text-[11px] font-mono text-[#505258] px-1">
+                      <span>Drag &amp; drop <code class="text-[#101214] font-semibold">.py</code> files supported</span>
+                      <span id="custom-code-count">0 / 50,000</span>
+                    </div>
+                  </div>
+
+                  <div id="editor-tests-pane" class="hidden p-3 space-y-2">
+                    <textarea id="custom-tests-input" rows="15" spellcheck="false" placeholder="# Optional: Leave blank and AegisCI Bug Hunter will synthesize regression pytest cases before healing." class="w-full code-surface rounded-xl p-3.5 text-xs font-mono placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-[#1868DB]/50 leading-relaxed resize-y"></textarea>
+                    <div class="flex items-center justify-between text-[11px] font-mono text-[#505258] px-1">
+                      <span id="test-status-hint" class="text-[#1F845A] font-medium">Leave blank for autonomous bug discovery</span>
+                      <span id="custom-tests-count">0 / 50,000</span>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- MODE 2: ZIP ARCHIVE -->
+                <div id="panel-mode-zip" class="hidden p-4 space-y-3">
+                  <label id="zip-dropzone" class="block rounded-xl border-2 border-dashed border-[#C1C7D0] hover:border-[#1868DB] bg-white p-10 text-center cursor-pointer transition">
+                    <input id="zip-file-input" type="file" accept=".zip,application/zip,application/x-zip-compressed" class="hidden" />
+                    <div class="w-10 h-10 rounded-full bg-[#E9F2FF] text-[#1868DB] flex items-center justify-center mx-auto mb-3">
+                      <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                    </div>
+                    <div class="text-xs font-semibold text-[#101214]">Drop a <span class="font-mono text-[#1868DB]">.zip</span> repository here or click to browse</div>
+                    <div class="text-[11px] text-[#505258] mt-1">Up to 250 MB · Streams straight to sandbox &amp; skips .venv/node_modules/media</div>
+                    <div id="zip-selected-label" class="mt-3 text-[11px] font-mono text-[#1F845A] hidden"></div>
+                  </label>
+                </div>
+
+                <!-- MODE 3: PUBLIC GITHUB URL -->
+                <div id="panel-mode-github" class="hidden p-4 space-y-3">
+                  <div class="space-y-1.5">
+                    <label for="github-url-input" class="text-xs font-semibold text-[#101214]">Repository URL</label>
+                    <input id="github-url-input" type="url" placeholder="https://github.com/owner/repo" class="w-full bg-white border border-[#8590A2] rounded-xl px-3.5 py-2.5 text-xs font-mono text-[#101214] placeholder-[#6B6E76] focus:outline-none focus:border-[#1868DB] focus:ring-2 focus:ring-[#1868DB]/20" />
+                  </div>
+                  <p class="text-[11px] text-[#505258] leading-relaxed">
+                    Fetches the public archive in an isolated sandbox, resolves cross-file imports, repairs broken modules sequentially, and verifies every patch with SHA-256 test guards.
+                  </p>
+                </div>
+
+                <!-- Action Footer -->
+                <div class="px-3.5 py-3.5 bg-white border-t border-[#DDDEE1] space-y-2.5">
+                  <label id="install-deps-row" class="hidden flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#F8F8F8] border border-[#DDDEE1] cursor-pointer select-none">
+                    <span class="text-xs font-medium text-[#101214]">Auto-install repo deps <span class="text-[#505258] font-mono text-[11px]">(PyPI / ML cache)</span></span>
+                    <input id="install-deps-toggle" type="checkbox" checked class="w-4 h-4 rounded accent-[#1868DB] cursor-pointer" />
+                  </label>
+                  <button id="run-btn" class="w-full py-2.5 px-4 rounded-full bg-[#1868DB] hover:bg-[#0052CC] disabled:opacity-50 disabled:cursor-wait text-xs font-semibold text-white transition cursor-pointer shadow-sm">
+                    Analyze &amp; Heal
+                  </button>
+                  <div class="flex flex-wrap items-center justify-between gap-2 text-[10px] text-[#505258] font-mono">
+                    <span>AST Sandboxed · No Secrets in Subprocess</span>
+                    <span><kbd class="px-1.5 py-0.5 rounded bg-[#F1F2F4] border border-[#DDDEE1] text-[#101214]">R</kbd> Run · <kbd class="px-1.5 py-0.5 rounded bg-[#F1F2F4] border border-[#DDDEE1] text-[#101214]">A</kbd> Approve · <kbd class="px-1.5 py-0.5 rounded bg-[#F1F2F4] border border-[#DDDEE1] text-[#101214]">X</kbd> Reject</span>
+                  </div>
+                </div>
+              </aside>
+
+              <!-- Right Live Pipeline, Research, Diff Gate & Telemetry -->
+              <div class="space-y-4 min-w-0">
+                <!-- 7-Stage Pipeline Rail -->
+                <section class="atlassian-card rounded-2xl p-4 sm:p-5 space-y-4">
+                  <div class="flex items-center justify-between flex-wrap gap-3">
+                    <div class="flex items-center gap-2.5 flex-wrap">
+                      <h2 class="text-xs font-bold uppercase tracking-wider text-[#505258]">Verification Pipeline</h2>
+                      <span id="status-pill" class="px-3 py-0.5 rounded-full text-[11px] font-semibold bg-[#F1F2F4] text-[#292A2E] border border-[#DDDEE1]">
+                        READY
+                      </span>
+                    </div>
+                    <span id="retry-badge" class="px-3 py-0.5 rounded-full text-[11px] font-mono bg-[#F8F8F8] text-[#292A2E] border border-[#DDDEE1]">
+                      Attempts 0/3
+                    </span>
+                  </div>
+                  <div id="stepper" class="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-7 gap-2"></div>
+                </section>
+
+                <!-- Deep Research Expandable Dossier -->
+                <section id="deep-research-panel" class="hidden atlassian-card rounded-2xl border-[#CCE0FF] overflow-hidden">
+                  <details id="deep-research-details" open>
+                    <summary class="px-5 py-3.5 bg-[#F8FAFF] flex items-center justify-between gap-2 cursor-pointer hover:bg-[#F1F6FF] transition list-none">
+                      <div class="flex items-center gap-2.5 flex-wrap">
+                        <span class="text-xs font-bold uppercase tracking-wider text-[#1868DB]">Deep Research Dossier</span>
+                        <span id="dr-research-id" class="px-2 py-0.5 rounded-full text-[11px] font-mono bg-[#F3E8FF] text-[#6E5DC6] border border-[#DFD8FD]"></span>
+                        <span id="dr-category" class="px-2 py-0.5 rounded-full text-[11px] font-mono bg-[#E9F2FF] text-[#1868DB] border border-[#CCE0FF]"></span>
+                      </div>
+                      <span class="text-[11px] font-mono text-[#505258]">Toggle details ▾</span>
+                    </summary>
+                    <div class="px-5 pb-5 pt-3 border-t border-[#DDDEE1] space-y-3.5 text-xs">
+                      <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        <div class="atlassian-subcard rounded-xl p-3.5 space-y-1">
+                          <div class="text-[10px] font-mono font-semibold uppercase tracking-wider text-[#505258]">Root Cause</div>
+                          <p id="dr-root-cause" class="text-[#101214] leading-relaxed"></p>
+                        </div>
+                        <div class="atlassian-subcard rounded-xl p-3.5 space-y-1">
+                          <div class="text-[10px] font-mono font-semibold uppercase tracking-wider text-[#505258]">Recommended Strategy</div>
+                          <p id="dr-strategy" class="text-[#101214] leading-relaxed"></p>
+                        </div>
+                      </div>
+                      <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        <div class="atlassian-subcard rounded-xl p-3.5 space-y-1.5">
+                          <div class="text-[10px] font-mono font-semibold uppercase tracking-wider text-[#505258]">AST Symbols Inspected</div>
+                          <div id="dr-ast-symbols" class="flex flex-wrap gap-1.5"></div>
+                        </div>
+                        <div class="atlassian-subcard rounded-xl p-3.5 space-y-1.5">
+                          <div class="text-[10px] font-mono font-semibold uppercase tracking-wider text-[#505258]">Edge-Case Risks</div>
+                          <ul id="dr-risks" class="space-y-1 text-[#292A2E] list-disc pl-4"></ul>
+                        </div>
+                      </div>
+                    </div>
+                  </details>
+                </section>
+
+                <!-- Cold-start Progress Strip -->
+                <div id="cold-start-banner" class="hidden rounded-xl bg-[#E9F2FF] border border-[#CCE0FF] px-4 py-3 flex items-center gap-3 text-xs font-medium text-[#1868DB]">
+                  <svg class="w-4 h-4 animate-spin text-[#1868DB] shrink-0" viewBox="0 0 24 24" fill="none">
+                    <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3"></circle>
+                    <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v3a5 5 0 00-5 5H4z"></path>
+                  </svg>
+                  <span>Provisioning isolated sandbox, resolving dependencies if enabled, and waking verification engine...</span>
+                </div>
+
+                <!-- Human-in-the-Loop Audit & Diff Gate -->
+                <section id="hitl-panel" class="hidden bg-white rounded-2xl p-5 space-y-4 border-2 border-[#FCA700] shadow-sm">
+                  <div class="flex items-center justify-between flex-wrap gap-2">
+                    <div>
+                      <div class="inline-flex items-center gap-1.5 text-[11px] font-mono font-semibold uppercase tracking-wider text-[#946F00]">
+                        <span class="w-2 h-2 rounded-full bg-[#FCA700] animate-pulse"></span>
+                        Checkpoint Paused · Human Review Gate
+                      </div>
+                      <h2 class="text-base font-bold text-[#101214] mt-0.5">Patch Verification &amp; Unified Diff</h2>
+                    </div>
+                    <span id="hitl-target-badge" class="px-3 py-1 rounded-full text-xs font-mono font-semibold bg-[#FFF7D6] text-[#7F5F01] border border-[#F5CD47]">
+                      Awaiting Decision
+                    </span>
+                  </div>
+
+                  <!-- Adversarial Safety Audit Card -->
+                  <div id="safety-card" class="hidden rounded-xl bg-[#F8FDFB] border border-[#BAF3DB] p-4 space-y-3">
+                    <div class="flex items-center justify-between flex-wrap gap-2">
+                      <span class="text-[11px] font-bold uppercase tracking-wider text-[#1F845A]">Adversarial Critic Audit</span>
+                      <span id="safety-score" class="px-3 py-0.5 rounded-full text-xs font-mono font-bold bg-[#DCFFF1] text-[#1F845A] border border-[#BAF3DB]"></span>
+                    </div>
+                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+                      <div class="bg-white rounded-lg p-2.5 border border-[#DDDEE1]">
+                        <div class="text-[11px] text-[#505258]">Test Integrity</div>
+                        <div id="safety-integrity" class="font-mono font-bold text-[#1F845A] mt-1"></div>
+                      </div>
+                      <div class="bg-white rounded-lg p-2.5 border border-[#DDDEE1]">
+                        <div class="text-[11px] text-[#505258]">Edge-Case Stress</div>
+                        <div id="safety-adversarial" class="font-mono font-bold text-[#1F845A] mt-1"></div>
+                      </div>
+                      <div class="bg-white rounded-lg p-2.5 border border-[#DDDEE1]">
+                        <div class="text-[11px] text-[#505258]">Blast Radius</div>
+                        <div id="safety-blast" class="font-mono font-bold text-[#1868DB] mt-1"></div>
+                      </div>
+                      <div class="bg-white rounded-lg p-2.5 border border-[#DDDEE1]">
+                        <div class="text-[11px] text-[#505258]">AST Syntax</div>
+                        <div id="safety-ast" class="font-mono font-bold text-[#1F845A] mt-1"></div>
+                      </div>
+                    </div>
+                    <p id="safety-hypothesis" class="text-xs text-[#292A2E] font-mono leading-relaxed"></p>
+                    <p id="safety-breakdown" class="text-[11px] text-[#1F845A] font-mono leading-relaxed"></p>
+                  </div>
+
+                  <div class="atlassian-subcard rounded-xl p-3.5 space-y-1">
+                    <div class="text-[10px] font-mono font-semibold uppercase tracking-wider text-[#505258]">Diagnosis</div>
+                    <p id="hitl-explanation" class="text-xs sm:text-sm text-[#101214] whitespace-pre-line leading-relaxed"></p>
+                  </div>
+
+                  <div class="code-surface rounded-xl overflow-hidden">
+                    <div class="px-3.5 py-2 bg-[#161B22] border-b border-[#242B35] flex items-center justify-between">
+                      <span class="text-[11px] font-mono text-slate-300">Unified Diff</span>
+                      <span id="diff-file-hint" class="text-[11px] font-mono text-slate-400"></span>
+                    </div>
+                    <pre id="hitl-diff" class="p-3.5 text-xs font-mono overflow-x-auto leading-relaxed"></pre>
+                  </div>
+
+                  <div class="flex flex-wrap items-center gap-3 pt-1">
+                    <button id="approve-btn" class="px-5 py-2.5 rounded-full bg-[#1F845A] hover:bg-[#216E4E] disabled:opacity-50 text-xs font-semibold text-white transition cursor-pointer flex items-center gap-2 shadow-xs">
+                      <span>Approve &amp; Apply</span>
+                      <kbd class="px-1.5 py-0.5 rounded bg-black/20 text-[10px] font-mono">A</kbd>
+                    </button>
+                    <button id="reject-btn" class="px-5 py-2.5 rounded-full bg-white hover:bg-[#FFECEB] hover:text-[#AE2E24] border border-[#DDDEE1] hover:border-[#F87168] disabled:opacity-50 text-xs font-semibold text-[#101214] transition cursor-pointer flex items-center gap-2">
+                      <span>Reject &amp; Escalate</span>
+                      <kbd class="px-1.5 py-0.5 rounded bg-[#F1F2F4] text-[10px] font-mono text-[#505258]">X</kbd>
+                    </button>
+                  </div>
+                </section>
+
+                <!-- Final Result Card -->
+                <section id="final-panel" class="hidden rounded-2xl p-5 space-y-3 border">
+                  <div class="flex items-center justify-between flex-wrap gap-2">
+                    <div class="flex items-center gap-2.5">
+                      <h2 id="final-title" class="text-sm font-bold">Verification Result</h2>
+                      <span id="final-badge" class="px-3 py-0.5 rounded-full text-[11px] font-mono font-semibold border"></span>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2">
+                      <button id="copy-fixed-btn" class="hidden px-3 py-1 rounded-full bg-[#DCFFF1] hover:bg-[#BAF3DB] text-[11px] font-mono font-semibold text-[#1F845A] border border-[#BAF3DB] transition cursor-pointer">
+                        Copy Fixed Code
+                      </button>
+                      <button id="download-patch-btn" class="hidden px-3 py-1 rounded-full bg-[#E9F2FF] hover:bg-[#CCE0FF] text-[11px] font-mono font-semibold text-[#1868DB] border border-[#CCE0FF] transition cursor-pointer">
+                        Download .patch
+                      </button>
+                      <button id="copy-thread-btn" class="px-3 py-1 rounded-full bg-white hover:bg-[#F1F2F4] text-[11px] font-mono text-[#292A2E] border border-[#DDDEE1] transition cursor-pointer">
+                        Copy Thread ID
+                      </button>
+                    </div>
+                  </div>
+                  <pre id="final-output" class="code-surface rounded-xl p-3.5 text-xs font-mono overflow-x-auto whitespace-pre-wrap leading-relaxed"></pre>
+                </section>
+
+                <!-- Execution Trace Stream -->
+                <section class="atlassian-card rounded-2xl p-5 space-y-4">
+                  <div class="flex items-center justify-between">
+                    <h2 class="text-xs font-bold uppercase tracking-wider text-[#505258]">Agent Telemetry</h2>
+                    <span id="trace-count" class="text-[11px] font-mono text-[#505258]">0 events</span>
+                  </div>
+                  <div id="trace-list" class="space-y-2.5">
+                    <div class="p-4 rounded-xl atlassian-subcard text-xs text-[#505258]">
+                      Ready. Paste code, drop a <span class="font-mono text-[#101214]">.zip</span> archive, enter a GitHub URL, or pick from <span class="text-[#1868DB] font-semibold">Examples ▾</span> to begin.
+                    </div>
+                  </div>
+                </section>
+              </div>
+            </div>
+          </div>
+
+          <!-- SHOWCASE PANE 2: INTERACTIVE 7-STAGE PIPELINE EXPLORER -->
+          <div id="showcase-pane-pipeline" class="hidden p-6 sm:p-8 bg-white space-y-6">
+            <div class="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-[#DDDEE1] pb-5">
+              <div class="space-y-1.5">
+                <span class="px-2.5 py-0.5 rounded-full bg-[#E9F2FF] text-[#1868DB] text-[11px] font-mono font-semibold">LangGraph Orchestration</span>
+                <h3 class="font-display text-2xl font-bold text-[#101214]">Deterministic 7-Stage Healing Loop</h3>
+                <p class="text-sm text-[#505258] max-w-2xl">Every repository repair passes through strict triage, bounded bug hunting, minimal patching, isolated verification, and adversarial stress-testing before review.</p>
+              </div>
+              <button type="button" onclick="selectShowcaseTab('workbench')" class="px-4 py-2 rounded-full bg-[#1868DB] hover:bg-[#0052CC] text-white text-xs font-semibold cursor-pointer transition shrink-0">
+                Run in Live Workbench →
+              </button>
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-4 lg:grid-cols-7 gap-3">
+              <div class="rounded-2xl p-4 bg-[#F8F8F8] border border-[#DDDEE1] space-y-2">
+                <div class="flex items-center justify-between"><span class="font-mono text-xs font-bold text-[#1868DB]">01</span><span class="px-2 py-0.5 rounded-full text-[10px] font-mono bg-[#FFF7D6] text-[#7F5F01]">Triage</span></div>
+                <h4 class="font-semibold text-sm text-[#101214]">Hash &amp; Guard</h4>
+                <p class="text-xs text-[#505258] leading-relaxed">Hashes every test file with SHA-256, runs Bug Hunter if tests are omitted, and activates Environment Guard.</p>
+              </div>
+              <div class="rounded-2xl p-4 bg-[#F8F8F8] border border-[#DDDEE1] space-y-2">
+                <div class="flex items-center justify-between"><span class="font-mono text-xs font-bold text-[#1868DB]">02</span><span class="px-2 py-0.5 rounded-full text-[10px] font-mono bg-[#E9F2FF] text-[#1868DB]">Research</span></div>
+                <h4 class="font-semibold text-sm text-[#101214]">AST Trace</h4>
+                <p class="text-xs text-[#505258] leading-relaxed">Maps traceback frames across local imports, extracts AST symbols, and authors a Deep Research Dossier.</p>
+              </div>
+              <div class="rounded-2xl p-4 bg-[#F8F8F8] border border-[#DDDEE1] space-y-2">
+                <div class="flex items-center justify-between"><span class="font-mono text-xs font-bold text-[#1868DB]">03</span><span class="px-2 py-0.5 rounded-full text-[10px] font-mono bg-[#F3E8FF] text-[#6E5DC6]">Patch</span></div>
+                <h4 class="font-semibold text-sm text-[#101214]">Minimal Fix</h4>
+                <p class="text-xs text-[#505258] leading-relaxed">Recalls matching patterns from Episodic Fix Memory and applies targeted repairs only to non-test source files.</p>
+              </div>
+              <div class="rounded-2xl p-4 bg-[#F8F8F8] border border-[#DDDEE1] space-y-2">
+                <div class="flex items-center justify-between"><span class="font-mono text-xs font-bold text-[#1868DB]">04</span><span class="px-2 py-0.5 rounded-full text-[10px] font-mono bg-[#DCFFF1] text-[#1F845A]">Verify</span></div>
+                <h4 class="font-semibold text-sm text-[#101214]">Pytest Suite</h4>
+                <p class="text-xs text-[#505258] leading-relaxed">Executes full pytest inside an isolated temp sandbox and advances sequentially if multi-file bugs remain.</p>
+              </div>
+              <div class="rounded-2xl p-4 bg-[#F8F8F8] border border-[#DDDEE1] space-y-2">
+                <div class="flex items-center justify-between"><span class="font-mono text-xs font-bold text-[#1868DB]">05</span><span class="px-2 py-0.5 rounded-full text-[10px] font-mono bg-[#DCFFF1] text-[#1F845A]">Critic</span></div>
+                <h4 class="font-semibold text-sm text-[#101214]">Edge Stress</h4>
+                <p class="text-xs text-[#505258] leading-relaxed">Validates AST syntax across staged files, verifies zero test tampering, and scores adversarial edge cases.</p>
+              </div>
+              <div class="rounded-2xl p-4 bg-[#FFFDF5] border border-[#F5CD47] space-y-2">
+                <div class="flex items-center justify-between"><span class="font-mono text-xs font-bold text-[#946F00]">06</span><span class="px-2 py-0.5 rounded-full text-[10px] font-mono bg-[#FCA700] text-[#101214] font-semibold">Review</span></div>
+                <h4 class="font-semibold text-sm text-[#101214]">HITL Gate</h4>
+                <p class="text-xs text-[#505258] leading-relaxed">Pauses at checkpoint with unified diff, Critic score, and diagnosis until you Approve or Reject.</p>
+              </div>
+              <div class="rounded-2xl p-4 bg-[#F8FDFB] border border-[#BAF3DB] space-y-2">
+                <div class="flex items-center justify-between"><span class="font-mono text-xs font-bold text-[#1F845A]">07</span><span class="px-2 py-0.5 rounded-full text-[10px] font-mono bg-[#DCFFF1] text-[#1F845A]">Done</span></div>
+                <h4 class="font-semibold text-sm text-[#101214]">Persist Fix</h4>
+                <p class="text-xs text-[#505258] leading-relaxed">Stores the verified pattern in Fix Memory, archives the session to tenant DB, and exports clean `.patch`.</p>
+              </div>
+            </div>
+          </div>
+
+          <!-- SHOWCASE PANE 3: ADVERSARIAL CRITIC -->
+          <div id="showcase-pane-critic" class="hidden p-6 sm:p-8 bg-white space-y-6">
+            <div class="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-[#DDDEE1] pb-5">
+              <div class="space-y-1.5">
+                <span class="px-2.5 py-0.5 rounded-full bg-[#DCFFF1] text-[#1F845A] text-[11px] font-mono font-semibold">0–100 Deterministic + Stress Scoring</span>
+                <h3 class="font-display text-2xl font-bold text-[#101214]">Adversarial Critic &amp; Tamper Guard</h3>
+                <p class="text-sm text-[#505258] max-w-2xl">An agent that fixes tests by editing assertions isn't fixing your bug. AegisCI locks every test file cryptographically before patching starts.</p>
+              </div>
+              <button type="button" onclick="selectShowcaseTab('workbench')" class="px-4 py-2 rounded-full bg-[#1868DB] hover:bg-[#0052CC] text-white text-xs font-semibold cursor-pointer transition shrink-0">
+                Test Code in Workbench →
+              </button>
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+              <div class="rounded-2xl p-5 bg-[#F8F8F8] border border-[#DDDEE1] space-y-2">
+                <div class="font-mono text-xs text-[#1F845A] font-bold">30 pts · Integrity</div>
+                <h4 class="font-semibold text-[#101214]">SHA-256 Test Guard</h4>
+                <p class="text-xs text-[#505258] leading-relaxed">Pre-patch and post-patch SHA-256 hashes must match byte-for-byte across all protected repository tests.</p>
+              </div>
+              <div class="rounded-2xl p-5 bg-[#F8F8F8] border border-[#DDDEE1] space-y-2">
+                <div class="font-mono text-xs text-[#1868DB] font-bold">25 pts · Edge Cases</div>
+                <h4 class="font-semibold text-[#101214]">Adversarial Inputs</h4>
+                <p class="text-xs text-[#505258] leading-relaxed">Synthesizes 3 hostile edge cases in memory (empty lists, zero division, type boundaries) and executes them against the patched module.</p>
+              </div>
+              <div class="rounded-2xl p-5 bg-[#F8F8F8] border border-[#DDDEE1] space-y-2">
+                <div class="font-mono text-xs text-[#6E5DC6] font-bold">25 pts · Scope</div>
+                <h4 class="font-semibold text-[#101214]">Minimal Blast Radius</h4>
+                <p class="text-xs text-[#505258] leading-relaxed">Rewards surgical diffs tied strictly to root-cause symbols and penalizes sprawling rewrites or wasted retries.</p>
+              </div>
+              <div class="rounded-2xl p-5 bg-[#F8F8F8] border border-[#DDDEE1] space-y-2">
+                <div class="font-mono text-xs text-[#946F00] font-bold">20 pts · Parsing</div>
+                <h4 class="font-semibold text-[#101214]">AST Syntax &amp; Cohesive Multi-File</h4>
+                <p class="text-xs text-[#505258] leading-relaxed">Parses every modified module in multi-file repos via `ast.parse` and runs final verification across the entire suite.</p>
+              </div>
+            </div>
+          </div>
+
+          <!-- SHOWCASE PANE 4: ISOLATED STACK SANDBOX -->
+          <div id="showcase-pane-isolation" class="hidden p-6 sm:p-8 bg-white space-y-6">
+            <div class="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-[#DDDEE1] pb-5">
+              <div class="space-y-1.5">
+                <span class="px-2.5 py-0.5 rounded-full bg-[#FFF7D6] text-[#7F5F01] text-[11px] font-mono font-semibold">PyPI / ML Runtime Cache</span>
+                <h3 class="font-display text-2xl font-bold text-[#101214]">Per-Repo Dependency Isolation &amp; Guardrails</h3>
+                <p class="text-sm text-[#505258] max-w-2xl">Supports standard libraries, PEP 621, PEP 735 groups, Poetry, `requirements*.txt`, and zero-exec AST `setup.py` inspection — without polluting the host app.</p>
+              </div>
+              <button type="button" onclick="selectShowcaseTab('workbench'); switchInputMode('zip')" class="px-4 py-2 rounded-full bg-[#1868DB] hover:bg-[#0052CC] text-white text-xs font-semibold cursor-pointer transition shrink-0">
+                Upload .zip Archive →
+              </button>
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div class="rounded-2xl p-5 bg-[#F8F8F8] border border-[#DDDEE1] space-y-2">
+                <h4 class="font-semibold text-[#101214]">LRU Virtualenv Cache</h4>
+                <p class="text-xs text-[#505258] leading-relaxed">Provisions binary Python 3.12 virtualenvs in <code class="font-mono text-[#101214]">data/env_cache/</code> keyed by requirement hash so repeat runs start in milliseconds.</p>
+              </div>
+              <div class="rounded-2xl p-5 bg-[#F8F8F8] border border-[#DDDEE1] space-y-2">
+                <h4 class="font-semibold text-[#101214]">Secret-Stripped Subprocess</h4>
+                <p class="text-xs text-[#505258] leading-relaxed">Strips API keys (`GEMINI_API_KEY`, `GOOGLE_API_KEY`) before spawning `pytest` or installer subprocesses inside ephemeral temp directories.</p>
+              </div>
+              <div class="rounded-2xl p-5 bg-[#F8F8F8] border border-[#DDDEE1] space-y-2">
+                <h4 class="font-semibold text-[#101214]">Zip Slip &amp; Size Guardrails</h4>
+                <p class="text-xs text-[#505258] leading-relaxed">Streams archives up to 250 MB while skipping `.git`, `.venv`, and binary blobs cleanly, blocking path traversal before extraction.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 2x2 ENTERPRISE CAPABILITY BENTO SHOWCASE ("Connect engineers with root cause") -->
+    <div id="platform-capabilities" class="max-w-[1220px] mx-auto px-5 py-14 sm:py-20 space-y-12">
+      <div class="max-w-2xl space-y-3">
+        <h2 class="font-display text-3xl sm:text-[42px] font-bold tracking-[-0.025em] text-[#101214] leading-[1.1]">
+          Connect engineering with verified root cause
+        </h2>
+        <p class="text-base sm:text-lg text-[#505258] leading-relaxed">
+          Combine AST exploration, isolated package environments, and adversarial testing so every proposed patch ships cleanly without hidden side effects.
+        </p>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-8 lg:gap-10">
+        <!-- Bento Card 1: Dark glowing AI Triage + Bug Hunter -->
+        <div class="space-y-4">
+          <div class="ai-glow-frame rounded-[24px] p-6 sm:p-8 min-h-[320px] flex flex-col justify-between overflow-hidden">
+            <div class="flex items-center justify-between text-xs text-slate-400">
+              <span class="inline-flex items-center gap-2 font-mono text-white">
+                <span class="w-2 h-2 rounded-full bg-[#22A06B]"></span>
+                Bug Hunter Mode
+              </span>
+              <span class="px-2.5 py-1 rounded-full bg-[#FCA700] text-[#101214] font-semibold text-[11px] shadow-md">
+                Auto-Synthesize
+              </span>
+            </div>
+
+            <div class="ai-glow-inner p-4 space-y-2.5 my-4">
+              <div class="flex items-center gap-2 px-3 py-2 rounded-lg bg-white/[0.05] border border-white/[0.08] text-xs font-mono text-slate-200">
+                <span class="text-[#FCA700]">›</span>
+                <span>Zero tests provided for calculate_invoice()</span>
+              </div>
+              <div class="flex items-center gap-2 px-3 py-2 rounded-lg bg-white/[0.05] border border-white/[0.08] text-xs font-mono text-slate-200">
+                <span class="text-[#388BFF]">›</span>
+                <span>Generated 3 failing pytest assertions cleanly</span>
+              </div>
+              <div class="rounded-lg bg-[#0F1419] border border-white/[0.08] px-3 py-2.5 text-[11px] font-mono text-slate-400 flex items-center justify-between">
+                <span>FAILED test_invoice_exact_decimals · 0.30000000000000004 != 0.3</span>
+                <span class="text-[#388BFF]">↗</span>
+              </div>
+            </div>
+
+            <div class="flex items-center justify-between text-[11px] text-slate-400">
+              <span>Uses AI + isolated pytest. Verify results before merge.</span>
+              <span class="font-mono text-[#FCA700]">SHA-256 ready</span>
+            </div>
+          </div>
+          <div class="space-y-1.5 px-1">
+            <h3 class="font-display text-xl font-bold text-[#101214]">Provide autonomous bug discovery</h3>
+            <p class="text-sm text-[#505258] leading-relaxed">
+              Submit a bare module without tests and AegisCI writes targeted pytest regression assertions before proposing a single patch line.
+            </p>
+          </div>
+        </div>
+
+        <!-- Bento Card 2: Signature Gold Card ("Prevent regressions before merge") -->
+        <div class="space-y-4">
+          <div class="rounded-[24px] bg-[#FCA700] p-6 sm:p-8 min-h-[320px] flex flex-col justify-between">
+            <div class="flex items-center justify-between">
+              <span class="px-3 py-1 rounded-full bg-[#101214] text-white text-[11px] font-mono font-semibold">
+                Critic Audit + SHA-256
+              </span>
+              <span class="text-xs font-semibold text-[#101214]">Zero Test Tampering</span>
+            </div>
+
+            <div class="bg-white rounded-2xl p-4 sm:p-5 border border-[#101214]/10 shadow-lg space-y-3 my-3">
+              <div class="text-[11px] font-semibold uppercase tracking-wider text-[#505258]">Verified Patch Breakdown</div>
+              <div class="grid grid-cols-2 gap-2.5">
+                <div class="rounded-xl p-3 bg-[#F8F8F8] border border-[#DDDEE1] space-y-1">
+                  <div class="flex items-center justify-between">
+                    <span class="text-xs font-semibold text-[#101214]">Test Guard</span>
+                    <span class="px-2 py-0.5 rounded bg-[#DCFFF1] text-[#1F845A] text-[10px] font-mono font-bold">VERIFIED</span>
+                  </div>
+                  <div class="text-[11px] font-mono text-[#505258]">27 test files unchanged</div>
+                </div>
+                <div class="rounded-xl p-3 bg-[#F8F8F8] border border-[#DDDEE1] space-y-1">
+                  <div class="flex items-center justify-between">
+                    <span class="text-xs font-semibold text-[#101214]">Blast Radius</span>
+                    <span class="px-2 py-0.5 rounded bg-[#E9F2FF] text-[#1868DB] text-[10px] font-mono font-bold">SURGICAL</span>
+                  </div>
+                  <div class="text-[11px] font-mono text-[#505258]">Syntax + edge tests green</div>
+                </div>
+              </div>
+              <div class="flex items-center justify-between pt-1 border-t border-[#DDDEE1] text-[11px] font-mono text-[#505258]">
+                <span>Checkpoint HITL decision</span>
+                <span class="text-[#1868DB] font-semibold">Approve · Reject →</span>
+              </div>
+            </div>
+
+            <div class="text-xs font-medium text-[#101214]/85">
+              Immutable hash locks prevent agents from deleting or weakening failing assertions.
+            </div>
+          </div>
+          <div class="space-y-1.5 px-1">
+            <h3 class="font-display text-xl font-bold text-[#101214]">Prevent silent test regressions</h3>
+            <p class="text-sm text-[#505258] leading-relaxed">
+              Every candidate patch is stress-tested by an independent Adversarial Critic and gated behind your explicit human sign-off.
+            </p>
+          </div>
+        </div>
+
+        <!-- Bento Card 3: Warm Grid-Paper Multi-File Orchestration -->
+        <div class="space-y-4">
+          <div class="card-grid-warm rounded-[24px] border border-[#DDDEE1] p-6 sm:p-8 min-h-[320px] flex flex-col justify-center gap-3">
+            <div class="bg-white rounded-2xl p-3.5 border border-[#DDDEE1] shadow-sm flex items-center gap-3">
+              <span class="w-8 h-8 rounded-lg bg-[#DCFFF1] text-[#1F845A] flex items-center justify-center font-mono text-xs font-bold shrink-0">01</span>
+              <div class="min-w-0">
+                <div class="text-xs font-semibold text-[#101214]">When: Multi-module failure detected</div>
+                <div class="text-[11px] font-mono text-[#505258] truncate">Focused failure trace → Next buggy target</div>
+              </div>
+            </div>
+            <div class="ml-6 w-px h-4 bg-[#D0D7DE]"></div>
+            <div class="bg-white rounded-2xl p-3.5 border border-[#DDDEE1] shadow-sm flex items-center gap-3">
+              <span class="w-8 h-8 rounded-lg bg-[#E9F2FF] text-[#1868DB] flex items-center justify-center font-mono text-xs font-bold shrink-0">02</span>
+              <div class="min-w-0">
+                <div class="text-xs font-semibold text-[#101214]">Then: Stage sequential patches cleanly</div>
+                <div class="text-[11px] font-mono text-[#505258] truncate">Keep verified edits across iterative modules</div>
+              </div>
+            </div>
+            <div class="ml-6 w-px h-4 bg-[#D0D7DE]"></div>
+            <div class="bg-white rounded-2xl p-3.5 border border-[#DDDEE1] shadow-sm flex items-center gap-3">
+              <span class="w-8 h-8 rounded-lg bg-[#F3E8FF] text-[#6E5DC6] flex items-center justify-center font-mono text-xs font-bold shrink-0">03</span>
+              <div class="min-w-0">
+                <div class="text-xs font-semibold text-[#101214]">Then: Export cohesive repository `.patch`</div>
+                <div class="text-[11px] font-mono text-[#505258] truncate">Full suite verification before review gate</div>
+              </div>
+            </div>
+          </div>
+          <div class="space-y-1.5 px-1">
+            <h3 class="font-display text-xl font-bold text-[#101214]">Heal multi-file repositories cleanly</h3>
+            <p class="text-sm text-[#505258] leading-relaxed">
+              Automatically steps through independent broken modules in monorepos and packages, combining every verified repair into one unified diff.
+            </p>
+          </div>
+        </div>
+
+        <!-- Bento Card 4: Cool Grid-Paper Dependency & Stack Sandbox -->
+        <div class="space-y-4">
+          <div class="card-grid-cool rounded-[24px] border border-[#DDDEE1] p-6 sm:p-8 min-h-[320px] flex flex-col justify-center">
+            <div class="bg-white rounded-2xl border border-[#DDDEE1] shadow-md overflow-hidden">
+              <div class="px-4 py-2.5 bg-[#F8F8F8] border-b border-[#DDDEE1] flex items-center justify-between text-xs font-semibold text-[#101214]">
+                <span>Isolated Environment Provisioner</span>
+                <span class="font-mono text-[10px] text-[#1868DB]">data/env_cache</span>
+              </div>
+              <div class="p-3 divide-y divide-[#F1F2F4] text-xs">
+                <div class="py-2 px-2 flex items-center justify-between">
+                  <span class="font-mono text-[#101214]">pyproject.toml</span>
+                  <span class="px-2 py-0.5 rounded bg-[#E9F2FF] text-[#1868DB] text-[10px] font-mono">PEP 621 · Poetry · 735</span>
+                </div>
+                <div class="py-2 px-2 flex items-center justify-between">
+                  <span class="font-mono text-[#101214]">requirements*.txt</span>
+                  <span class="px-2 py-0.5 rounded bg-[#DCFFF1] text-[#1F845A] text-[10px] font-mono">Cached Binary Wheels</span>
+                </div>
+                <div class="py-2 px-2 flex items-center justify-between">
+                  <span class="font-mono text-[#101214]">setup.py &amp; setup.cfg</span>
+                  <span class="px-2 py-0.5 rounded bg-[#FFF7D6] text-[#7F5F01] text-[10px] font-mono">Zero-Exec AST Parse</span>
+                </div>
+                <div class="py-2 px-2 flex items-center justify-between">
+                  <span class="font-mono text-[#101214]">Subprocess Env</span>
+                  <span class="px-2 py-0.5 rounded bg-[#F1F2F4] text-[#505258] text-[10px] font-mono">Secrets Stripped</span>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="space-y-1.5 px-1">
+            <h3 class="font-display text-xl font-bold text-[#101214]">Isolate every Python dependency stack</h3>
+            <p class="text-sm text-[#505258] leading-relaxed">
+              Provision isolated cached virtualenvs when you want full third-party &amp; ML wheel support, or run instant zero-install checks for pure-Python repos.
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ECOSYSTEM BAND (#F8F8F8) -->
+    <div class="bg-[#F8F8F8] border-y border-[#DDDEE1] py-16">
+      <div class="max-w-[1100px] mx-auto px-5 text-center space-y-6">
+        <div class="space-y-2">
+          <h2 class="font-display text-3xl sm:text-[38px] font-bold tracking-[-0.025em] text-[#101214]">
+            Verification built into your CI workflow
+          </h2>
+          <p class="text-base text-[#505258]">
+            Connect via GitHub webhooks, REST SSE streaming, local CLI, or direct `.zip` uploads.
+          </p>
+        </div>
+        <div>
+          <button type="button" onclick="switchTab('api')" class="px-5 py-2 rounded-full border border-[#8590A2] hover:border-[#101214] bg-white text-xs font-semibold text-[#101214] transition cursor-pointer">
+            Explore API &amp; Webhooks →
+          </button>
+        </div>
+
+        <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4 pt-4">
+          <div class="bg-white rounded-2xl border border-[#DDDEE1] p-4 shadow-xs flex flex-col items-center gap-2">
+            <span class="w-10 h-10 rounded-xl bg-[#101214] text-white flex items-center justify-center font-mono text-xs font-bold">GH</span>
+            <span class="text-xs font-semibold text-[#101214]">GitHub Webhooks</span>
+          </div>
+          <div class="bg-white rounded-2xl border border-[#DDDEE1] p-4 shadow-xs flex flex-col items-center gap-2">
+            <span class="w-10 h-10 rounded-xl bg-[#E9F2FF] text-[#1868DB] flex items-center justify-center font-mono text-xs font-bold">.zip</span>
+            <span class="text-xs font-semibold text-[#101214]">250 MB Archives</span>
+          </div>
+          <div class="bg-white rounded-2xl border border-[#DDDEE1] p-4 shadow-xs flex flex-col items-center gap-2">
+            <span class="w-10 h-10 rounded-xl bg-[#DCFFF1] text-[#1F845A] flex items-center justify-center font-mono text-xs font-bold">py</span>
+            <span class="text-xs font-semibold text-[#101214]">Pytest Runner</span>
+          </div>
+          <div class="bg-white rounded-2xl border border-[#DDDEE1] p-4 shadow-xs flex flex-col items-center gap-2">
+            <span class="w-10 h-10 rounded-xl bg-[#FFF7D6] text-[#946F00] flex items-center justify-center font-mono text-xs font-bold">env</span>
+            <span class="text-xs font-semibold text-[#101214]">Cached Wheels</span>
+          </div>
+          <div class="bg-white rounded-2xl border border-[#DDDEE1] p-4 shadow-xs flex flex-col items-center gap-2">
+            <span class="w-10 h-10 rounded-xl bg-[#F3E8FF] text-[#6E5DC6] flex items-center justify-center font-mono text-xs font-bold">SSE</span>
+            <span class="text-xs font-semibold text-[#101214]">Live Trace API</span>
+          </div>
+          <div class="bg-white rounded-2xl border border-[#DDDEE1] p-4 shadow-xs flex flex-col items-center gap-2">
+            <span class="w-10 h-10 rounded-xl bg-[#FFECEB] text-[#AE2E24] flex items-center justify-center font-mono text-xs font-bold">DB</span>
+            <span class="text-xs font-semibold text-[#101214]">Tenant Isolation</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- DARK KNOWLEDGE GRAPH BAND ("Get root-cause context flowing") -->
+    <div class="bg-[#101214] text-white py-16 sm:py-20">
+      <div class="max-w-[1220px] mx-auto px-5 grid grid-cols-1 lg:grid-cols-2 gap-10 items-center">
+        <div class="space-y-4">
+          <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/[0.08] border border-white/[0.12] text-[11px] font-mono text-[#FCA700]">
+            Episodic Fix Memory
+          </div>
+          <h2 class="font-display text-3xl sm:text-[42px] font-bold tracking-[-0.025em] leading-[1.1]">
+            Get engineering context flowing
+          </h2>
+          <p class="text-base text-slate-300 leading-relaxed max-w-lg">
+            Every approved repair saves its failure signature, AST module link, and root-cause fix pattern to SQLite — so recurring regressions across your organization heal faster on day two.
+          </p>
+          <div class="pt-1">
+            <button type="button" onclick="switchTab('memory')" class="inline-flex items-center gap-2 text-sm font-semibold text-[#FCA700] hover:text-[#FFBE2E] cursor-pointer transition">
+              <span>Inspect Episodic Fix Memory</span>
+              <span>→</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Clean Interactive-Feeling Architecture Node Map -->
+        <div class="rounded-3xl bg-[#181B20] border border-white/[0.1] p-6 sm:p-8 space-y-5">
+          <div class="grid grid-cols-3 gap-3 items-center text-center">
+            <div class="rounded-2xl p-3.5 bg-[#22262E] border border-white/[0.1] space-y-1">
+              <div class="text-[10px] font-mono text-[#388BFF] uppercase">Signal</div>
+              <div class="text-xs font-semibold">Pytest Traceback</div>
+            </div>
+            <div class="text-[#FCA700] font-mono text-xs">── AST ──▶</div>
+            <div class="rounded-2xl p-3.5 bg-[#22262E] border border-[#FCA700]/40 space-y-1">
+              <div class="text-[10px] font-mono text-[#FCA700] uppercase">Dossier</div>
+              <div class="text-xs font-semibold">Root-Cause Node</div>
+            </div>
+          </div>
+          <div class="flex justify-center">
+            <div class="h-6 w-px bg-gradient-to-b from-[#FCA700] to-[#388BFF]"></div>
+          </div>
+          <div class="grid grid-cols-3 gap-3 items-center text-center">
+            <div class="rounded-2xl p-3.5 bg-[#22262E] border border-white/[0.1] space-y-1">
+              <div class="text-[10px] font-mono text-[#22A06B] uppercase">Verify</div>
+              <div class="text-xs font-semibold">Critic 0–100 Score</div>
+            </div>
+            <div class="text-[#22A06B] font-mono text-xs">── HITL ──▶</div>
+            <div class="rounded-2xl p-3.5 bg-[#22262E] border border-[#22A06B]/40 space-y-1">
+              <div class="text-[10px] font-mono text-[#AF59E1] uppercase">Recall</div>
+              <div class="text-xs font-semibold">fix_memory.db</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- BOTTOM CONVERSION BANNER -->
+    <div class="bg-[#101214] border-t border-white/[0.08] py-16 sm:py-20 text-center px-5">
+      <div class="max-w-2xl mx-auto space-y-5">
+        <h2 class="font-display text-3xl sm:text-[44px] font-bold tracking-[-0.025em] text-white leading-[1.1]">
+          Get started with AegisCI
+        </h2>
+        <p class="text-base text-slate-300 leading-relaxed">
+          Paste buggy Python, drop a compressed repository, or connect public GitHub URLs — built for teams who never ship unverified AI patches.
+        </p>
+        <div class="flex flex-wrap items-center justify-center gap-4 pt-2">
+          <a href="#studio-window" class="px-7 py-3 rounded-full bg-[#FCA700] hover:bg-[#FFBE2E] text-sm font-bold text-[#101214] transition shadow-sm">
+            Try Workbench Free
+          </a>
+          <button type="button" onclick="switchTab('api')" class="text-sm font-semibold text-white hover:text-[#FCA700] transition cursor-pointer">
+            See API &amp; Webhooks →
+          </button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 2: MY HISTORY (PER-USER ISOLATED DB) -->
+  <section id="view-history" class="hidden max-w-[1320px] mx-auto px-5 py-8 space-y-5">
+    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+      <div>
+        <h1 class="font-display text-2xl font-bold text-[#101214]">My Debug History</h1>
+        <p class="text-xs text-[#505258] mt-1">
+          Strictly tenant-isolated sessions stored in <code id="history-db-label" class="font-mono text-[#101214] bg-[#F1F2F4] px-1.5 py-0.5 rounded">data/users/usr_....db</code>.
+        </p>
+      </div>
+      <div class="flex items-center gap-2 self-start flex-wrap">
+        <button id="delete-selected-history-btn" class="hidden px-4 py-2 rounded-full bg-[#CA3521] hover:bg-[#AE2E24] text-xs font-semibold text-white transition cursor-pointer">
+          Delete Selected (0)
+        </button>
+        <button id="refresh-history-btn" class="px-4 py-2 rounded-full bg-white hover:bg-[#F1F2F4] text-xs font-semibold text-[#101214] border border-[#DDDEE1] transition cursor-pointer">
+          Refresh History
+        </button>
+        <button id="clear-history-btn" class="px-4 py-2 rounded-full bg-[#FFECEB] hover:bg-[#FFD5D2] text-xs font-semibold text-[#AE2E24] border border-[#F87168] transition cursor-pointer">
+          Clear All
+        </button>
+      </div>
+    </div>
+
+    <div class="atlassian-card rounded-2xl overflow-hidden">
+      <div class="overflow-x-auto">
+        <table class="w-full text-left border-collapse">
+          <thead>
+            <tr class="border-b border-[#DDDEE1] bg-[#F8F8F8] text-[11px] font-mono uppercase tracking-wider text-[#505258]">
+              <th class="py-3.5 pl-4 pr-2 w-9">
+                <input id="hist-select-all" type="checkbox" aria-label="Select all history sessions" class="w-3.5 h-3.5 rounded accent-[#1868DB] cursor-pointer" />
+              </th>
+              <th class="py-3.5 px-4">Debug ID</th>
+              <th class="py-3.5 px-4">Research ID</th>
+              <th class="py-3.5 px-4">Mode</th>
+              <th class="py-3.5 px-4">Status</th>
+              <th class="py-3.5 px-4">Score</th>
+              <th class="py-3.5 px-4">Updated</th>
+              <th class="py-3.5 px-4">Actions</th>
+            </tr>
+          </thead>
+          <tbody id="history-table-body" class="divide-y divide-[#EBECF0] text-xs">
+            <tr>
+              <td colspan="8" class="py-10 px-4 text-center text-[#505258]">Loading your history...</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <section id="history-detail-panel" class="hidden atlassian-card rounded-2xl p-5 space-y-4">
+      <div class="flex items-center justify-between flex-wrap gap-2">
+        <div class="flex items-center gap-2 flex-wrap">
+          <h2 class="text-sm font-bold text-[#101214]">Session Inspector</h2>
+          <span id="hist-detail-debug-id" class="px-2.5 py-0.5 rounded-full text-[11px] font-mono bg-[#E9F2FF] text-[#1868DB] border border-[#CCE0FF]"></span>
+          <span id="hist-detail-research-id" class="px-2.5 py-0.5 rounded-full text-[11px] font-mono bg-[#F3E8FF] text-[#6E5DC6] border border-[#DFD8FD]"></span>
+          <span id="hist-detail-status" class="px-2.5 py-0.5 rounded-full text-[11px] font-mono bg-[#F1F2F4] text-[#292A2E] border border-[#DDDEE1]"></span>
+        </div>
+        <div class="flex items-center gap-2">
+          <button id="delete-detail-btn" class="px-3 py-1 rounded-full text-xs font-semibold text-[#AE2E24] hover:bg-[#FFD5D2] bg-[#FFECEB] border border-[#F87168] cursor-pointer">Delete</button>
+          <button id="close-history-detail-btn" class="px-3 py-1 rounded-full text-xs font-semibold text-[#292A2E] hover:bg-[#F1F2F4] bg-white border border-[#DDDEE1] cursor-pointer">Close</button>
+        </div>
+      </div>
+      <div id="hist-research-box" class="hidden atlassian-subcard rounded-xl p-3.5 space-y-1.5 text-xs">
+        <div class="font-mono text-[#1868DB] font-semibold text-[11px] uppercase tracking-wider">Linked Deep Research</div>
+        <p id="hist-research-root" class="text-[#101214]"></p>
+        <p id="hist-research-strategy" class="text-[#505258] font-mono"></p>
+      </div>
+      <div class="flex items-center gap-1.5 flex-wrap">
+        <button data-hview="original" class="hist-code-tab px-3 py-1 rounded-full text-[11px] font-mono bg-[#101214] text-white cursor-pointer">Original Code</button>
+        <button data-hview="healed" class="hist-code-tab px-3 py-1 rounded-full text-[11px] font-mono text-[#505258] hover:text-[#101214] bg-[#F1F2F4] cursor-pointer">Healed Code</button>
+        <button data-hview="diff" class="hist-code-tab px-3 py-1 rounded-full text-[11px] font-mono text-[#505258] hover:text-[#101214] bg-[#F1F2F4] cursor-pointer">Unified Diff</button>
+        <button data-hview="tests" class="hist-code-tab px-3 py-1 rounded-full text-[11px] font-mono text-[#505258] hover:text-[#101214] bg-[#F1F2F4] cursor-pointer">Original Tests</button>
+      </div>
+      <pre id="hist-detail-code" class="code-surface rounded-xl p-4 text-xs font-mono overflow-x-auto max-h-96"></pre>
+    </section>
+  </section>
+
+  <!-- TAB 3: FIX MEMORY -->
+  <section id="view-memory" class="hidden max-w-[1320px] mx-auto px-5 py-8 space-y-5">
+    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+      <div>
+        <h1 class="font-display text-2xl font-bold text-[#101214]">Episodic Fix Memory</h1>
+        <p class="text-xs text-[#505258] mt-1">Verified root-cause patterns persisted in <code class="font-mono text-[#101214] bg-[#F1F2F4] px-1.5 py-0.5 rounded">fix_memory.db</code> and recalled on future runs.</p>
+      </div>
+      <div class="flex items-center gap-2.5">
+        <input id="memory-search" type="text" placeholder="Filter by error, file, or pattern..." class="w-64 bg-white border border-[#DDDEE1] rounded-full px-4 py-2 text-xs text-[#101214] placeholder-[#6B6E76] focus:outline-none focus:border-[#1868DB]" />
+        <button id="refresh-memory-btn" class="px-4 py-2 rounded-full bg-white hover:bg-[#F1F2F4] text-xs font-semibold text-[#101214] border border-[#DDDEE1] transition cursor-pointer">
+          Refresh
+        </button>
+      </div>
+    </div>
+
+    <div class="atlassian-card rounded-2xl overflow-hidden">
+      <div class="overflow-x-auto">
+        <table class="w-full text-left border-collapse">
+          <thead>
+            <tr class="border-b border-[#DDDEE1] bg-[#F8F8F8] text-[11px] font-mono uppercase tracking-wider text-[#505258]">
+              <th class="py-3.5 px-4">Error Type</th>
+              <th class="py-3.5 px-4">Target File</th>
+              <th class="py-3.5 px-4">Root Cause</th>
+              <th class="py-3.5 px-4">Fix Pattern</th>
+              <th class="py-3.5 px-4">Recorded</th>
+            </tr>
+          </thead>
+          <tbody id="memory-table-body" class="divide-y divide-[#EBECF0] text-xs">
+            <tr>
+              <td colspan="5" class="py-10 px-4 text-center text-[#505258]">Loading memory bank...</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 4: API & CLI -->
+  <section id="view-api" class="hidden max-w-[1320px] mx-auto px-5 py-8 space-y-5">
+    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+      <div>
+        <h1 class="font-display text-2xl font-bold text-[#101214]">Developer API &amp; CLI</h1>
+        <p class="text-xs text-[#505258] mt-1">Programmatic endpoints for CI webhooks, custom code payloads, `.zip` streaming, and repository verification.</p>
+      </div>
+      <a href="/docs" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-[#1868DB] hover:bg-[#0052CC] text-white text-xs font-semibold transition">
+        <span>Swagger Docs (/docs)</span>
+        <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+      </a>
+    </div>
+    <div id="api-cards" class="grid grid-cols-1 lg:grid-cols-2 gap-4"></div>
+  </section>
+
+  <!-- ROUNDED ENTERPRISE FOOTER -->
+  <footer class="bg-white px-4 sm:px-8 py-10">
+    <div class="max-w-[1320px] mx-auto rounded-[24px] bg-[#F8F8F8] border border-[#DDDEE1] p-8 sm:p-10 space-y-8">
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-8 text-xs">
+        <div class="space-y-3">
+          <div class="flex items-center gap-2">
+            <span class="w-6 h-6 rounded-md bg-[#1868DB] text-white flex items-center justify-center font-bold text-xs">A</span>
+            <span class="font-display font-bold text-sm text-[#101214]">AegisCI</span>
+          </div>
+          <p class="text-[#505258] leading-relaxed">
+            Autonomous CI verification &amp; self-healing platform for Python engineering teams.
+          </p>
+        </div>
+
+        <div class="space-y-2.5">
+          <div class="font-bold uppercase tracking-wider text-[11px] text-[#101214]">Platform</div>
+          <ul class="space-y-2 text-[#505258]">
+            <li><button type="button" onclick="switchTab('console')" class="hover:text-[#1868DB] cursor-pointer">Live Workbench</button></li>
+            <li><button type="button" onclick="switchTab('history')" class="hover:text-[#1868DB] cursor-pointer">Tenant History</button></li>
+            <li><button type="button" onclick="switchTab('memory')" class="hover:text-[#1868DB] cursor-pointer">Episodic Fix Memory</button></li>
+          </ul>
+        </div>
+
+        <div class="space-y-2.5">
+          <div class="font-bold uppercase tracking-wider text-[11px] text-[#101214]">Verification</div>
+          <ul class="space-y-2 text-[#505258]">
+            <li><button type="button" onclick="switchTab('console'); selectShowcaseTab('pipeline')" class="hover:text-[#1868DB] cursor-pointer">7-Stage Graph</button></li>
+            <li><button type="button" onclick="switchTab('console'); selectShowcaseTab('critic')" class="hover:text-[#1868DB] cursor-pointer">Adversarial Critic</button></li>
+            <li><button type="button" onclick="switchTab('console'); selectShowcaseTab('isolation')" class="hover:text-[#1868DB] cursor-pointer">Stack Sandbox</button></li>
+          </ul>
+        </div>
+
+        <div class="space-y-2.5">
+          <div class="font-bold uppercase tracking-wider text-[11px] text-[#101214]">Developers</div>
+          <ul class="space-y-2 text-[#505258]">
+            <li><button type="button" onclick="switchTab('api')" class="hover:text-[#1868DB] cursor-pointer">API &amp; Webhooks</button></li>
+            <li><a href="/docs" target="_blank" rel="noopener noreferrer" class="hover:text-[#1868DB]">Swagger OpenAPI</a></li>
+            <li><a href="/login" class="hover:text-[#1868DB]">Workspace Sign in</a></li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="pt-6 border-t border-[#DDDEE1] flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-[11px] text-[#505258]">
+        <span>Copyright © 2026 AegisCI · SHA-256 Protected · Tenant-Isolated SQLite</span>
+        <span class="font-mono text-[#292A2E]">Zero-Secret Subprocess Execution</span>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    const PIPELINE_STEPS = [
+      { id: "triage", label: "Triage" },
+      { id: "researcher", label: "Research" },
+      { id: "patcher", label: "Patch" },
+      { id: "verifier", label: "Verify" },
+      { id: "critic", label: "Critic" },
+      { id: "human_approval", label: "Review" },
+      { id: "finalize", label: "Done" },
+    ];
+
+    const STATUS_STYLES = {
+      READY: "bg-[#F1F2F4] text-[#292A2E] border border-[#DDDEE1]",
+      RUNNING: "bg-[#E9F2FF] text-[#1868DB] border border-[#CCE0FF]",
+      PAUSED_FOR_APPROVAL: "bg-[#FFF7D6] text-[#7F5F01] border border-[#F5CD47]",
+      COMPLETED: "bg-[#DCFFF1] text-[#1F845A] border border-[#BAF3DB]",
+      ESCALATED: "bg-[#FFF7D6] text-[#7F5F01] border border-[#F5CD47]",
+      ERROR: "bg-[#FFECEB] text-[#AE2E24] border border-[#F87168]",
+    };
+
+    const CUSTOM_SAMPLES = {
+      code_only_bug: {
+        code: `def parse_discount_rate(code: str, subtotal: float) -> float:\n    """Return discounted total for SAVE10 (10% off) or VIP20 (20% off)."""\n    if subtotal < 0:\n        raise ValueError("Subtotal cannot be negative")\n    # Bug: compares raw unstripped code and subtracts flat dollars instead of percentage\n    if code == "SAVE10":\n        return subtotal - 10\n    if code == "VIP20":\n        return subtotal - 20\n    return subtotal\n`,
+        tests: "",
+      },
+      mutable_default: {
+        code: `def add_to_cart(item: str, cart: list[str] = []) -> list[str]:\n    """Append item to cart (creating a fresh list when cart is None)."""\n    cart.append(item)\n    return cart\n`,
+        tests: `from solution import add_to_cart\n\n\ndef test_single_cart():\n    assert add_to_cart("apple") == ["apple"]\n\n\ndef test_independent_carts():\n    alice = add_to_cart("laptop")\n    bob = add_to_cart("mouse")\n    assert alice == ["laptop"]\n    assert bob == ["mouse"]\n`,
+      },
+      float_billing: {
+        code: `def calculate_invoice(line_items: list[float]) -> float:\n    """Sum line-item amounts in USD rounded to 2 decimal places."""\n    # Bug: raw float addition yields 0.30000000000000004 for [0.1, 0.2]\n    return sum(line_items)\n`,
+        tests: `from solution import calculate_invoice\n\n\ndef test_invoice_exact_decimals():\n    assert calculate_invoice([0.1, 0.2]) == 0.3\n\n\ndef test_invoice_multiple_items():\n    assert calculate_invoice([19.99, 0.01, 5.10]) == 25.1\n`,
+      },
+      moving_average: {
+        code: `def moving_average(values: list[float], window: int) -> list[float]:\n    """Compute sliding averages of length window.\n\n    Return [] if len(values) < window, and raise ValueError if window <= 0.\n    """\n    averages = []\n    # Bug: missing window <= 0 guard and off-by-one range drops final window\n    for i in range(len(values) - window):\n        chunk = values[i : i + window]\n        averages.append(round(sum(chunk) / window, 4))\n    return averages\n`,
+        tests: `import pytest\nfrom solution import moving_average\n\n\ndef test_moving_average_basic():\n    assert moving_average([10.0, 20.0, 30.0, 40.0], 2) == [15.0, 25.0, 35.0]\n\n\ndef test_moving_average_short_list():\n    assert moving_average([5.0], 3) == []\n\n\ndef test_moving_average_invalid_window():\n    with pytest.raises(ValueError):\n        moving_average([1.0, 2.0], 0)\n`,
+      },
+    };
+
+    const API_EXAMPLES = [
+      {
+        title: "1. Heal Any Pasted Code (Tenant-Isolated)",
+        method: "POST /api/runs",
+        code: `curl -X POST http://127.0.0.1:8000/api/runs \\\n  -H "Content-Type: application/json" \\\n  -H "X-Aegis-User-ID: usr_0123456789abcdef" \\\n  -d '{"scenario_id": "custom", "custom_code": "def div(a,b): return a/b"}'`,
+      },
+      {
+        title: "2. Trigger via GitHub Webhook",
+        method: "POST /api/webhooks/github",
+        code: `curl -X POST http://127.0.0.1:8000/api/webhooks/github \\\n  -H "Content-Type: application/json" \\\n  -H "X-Aegis-User-ID: usr_0123456789abcdef" \\\n  -d '{"repository": {"html_url": "https://github.com/owner/repo"}}'`,
+      },
+      {
+        title: "3. Stream & Query Per-User History",
+        method: "GET /stream, /api/history, /api/debug/{debug_id}",
+        code: `curl -N http://127.0.0.1:8000/api/runs/<thread_id>/stream\ncurl -H "X-Aegis-User-ID: usr_0123456789abcdef" http://127.0.0.1:8000/api/history\ncurl -H "X-Aegis-User-ID: usr_0123456789abcdef" http://127.0.0.1:8000/api/debug/<debug_id>`,
+      },
+      {
+        title: "4. CLI & Automated Evals",
+        method: "CLI",
+        code: `.\\.venv\\Scripts\\python.exe -u run_agent.py --thread-id demo-1\n.\\.venv\\Scripts\\python.exe -u run_agent.py --resume approve --thread-id demo-1\n.\\.venv\\Scripts\\python.exe -u evals\\run_evals.py`,
+      },
+    ];
+
+    const USER_ID_KEY = "aegis_user_id";
+    const USER_ID_RE = /^usr_[a-f0-9]{16}$/;
+
+    function getOrCreateUserId() {
+      let existing = localStorage.getItem(USER_ID_KEY) || "";
+      if (!USER_ID_RE.test(existing)) {
+        const bytes = new Uint8Array(8);
+        crypto.getRandomValues(bytes);
+        existing = "usr_" + Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+        localStorage.setItem(USER_ID_KEY, existing);
+      }
+      return existing;
+    }
+
+    let currentUserId = getOrCreateUserId();
+    function apiHeaders(extra = {}) {
+      return { "X-Aegis-User-ID": currentUserId, ...extra };
+    }
+
+    let inputMode = "custom";
+    let editorSubTab = "code";
+    let attachedFiles = [];
+    let selectedZipFile = null;
+    let currentThreadId = null;
+    let currentDebugId = "";
+    let currentResearchId = "";
+    let currentStatus = "READY";
+    let currentSource = null;
+    let coldStartTimer = null;
+    let memoryFixes = [];
+    let historyDetailData = null;
+    let historyCodeTab = "original";
+    let latestFixedCode = "";
+    let latestDiffText = "";
+    let latestTargetFile = "solution.py";
+    const expandedTraceKeys = new Set();
+
+    const statusPill = document.getElementById("status-pill");
+    const retryBadge = document.getElementById("retry-badge");
+    const badgeUserId = document.getElementById("badge-user-id");
+    const badgeDebugId = document.getElementById("badge-debug-id");
+    const badgeResearchId = document.getElementById("badge-research-id");
+    const threadLabel = document.getElementById("thread-label");
+    const deepResearchPanel = document.getElementById("deep-research-panel");
+    const stepperEl = document.getElementById("stepper");
+    const traceListEl = document.getElementById("trace-list");
+    const traceCountEl = document.getElementById("trace-count");
+    const runBtn = document.getElementById("run-btn");
+    const coldStartBanner = document.getElementById("cold-start-banner");
+    const hitlPanel = document.getElementById("hitl-panel");
+    const hitlTargetBadge = document.getElementById("hitl-target-badge");
+    const hitlExplanation = document.getElementById("hitl-explanation");
+    const hitlDiff = document.getElementById("hitl-diff");
+    const diffFileHint = document.getElementById("diff-file-hint");
+    const safetyCard = document.getElementById("safety-card");
+    const approveBtn = document.getElementById("approve-btn");
+    const rejectBtn = document.getElementById("reject-btn");
+    const finalPanel = document.getElementById("final-panel");
+    const finalTitle = document.getElementById("final-title");
+    const finalBadge = document.getElementById("final-badge");
+    const finalOutput = document.getElementById("final-output");
+    const copyThreadBtn = document.getElementById("copy-thread-btn");
+    const copyFixedBtn = document.getElementById("copy-fixed-btn");
+    const downloadPatchBtn = document.getElementById("download-patch-btn");
+
+    const customCodeInput = document.getElementById("custom-code-input");
+    const customTestsInput = document.getElementById("custom-tests-input");
+    const customCodeCount = document.getElementById("custom-code-count");
+    const customTestsCount = document.getElementById("custom-tests-count");
+    const testAutoPill = document.getElementById("test-auto-pill");
+    const testStatusHint = document.getElementById("test-status-hint");
+    const attachedFilesBar = document.getElementById("attached-files-bar");
+    const attachedFilesList = document.getElementById("attached-files-list");
+    const editorCodePane = document.getElementById("editor-code-pane");
+    const editorTestsPane = document.getElementById("editor-tests-pane");
+    const examplesSelect = document.getElementById("examples-select");
+
+    function escapeHtml(text) {
+      return String(text ?? "")
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;");
+    }
+
+    function selectShowcaseTab(pane) {
+      document.querySelectorAll(".showcase-pill").forEach((btn) => {
+        const active = btn.dataset.showcase === pane;
+        btn.className = active
+          ? "showcase-pill px-4 sm:px-5 py-2 rounded-full text-xs sm:text-[13px] font-semibold transition cursor-pointer bg-[#101214] text-white"
+          : "showcase-pill px-4 sm:px-5 py-2 rounded-full text-xs sm:text-[13px] font-semibold transition cursor-pointer text-[#292A2E] hover:text-[#101214] hover:bg-[#F1F2F4]";
+      });
+      ["workbench", "pipeline", "critic", "isolation"].forEach((id) => {
+        const el = document.getElementById(`showcase-pane-${id}`);
+        if (el) el.classList.toggle("hidden", id !== pane);
+      });
+      if (pane === "pipeline" || pane === "critic" || pane === "isolation") {
+        document.getElementById("studio-window")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+    }
+
+    function switchEditorSubTab(subTab) {
+      editorSubTab = subTab;
+      const isCode = subTab === "code";
+      document.getElementById("editor-tab-code").className = isCode
+        ? "px-2.5 py-1 rounded-md text-[11px] font-mono transition cursor-pointer bg-[#E9F2FF] text-[#1868DB] border border-[#CCE0FF] font-semibold"
+        : "px-2.5 py-1 rounded-md text-[11px] font-mono transition cursor-pointer text-[#505258] hover:text-[#101214]";
+      document.getElementById("editor-tab-tests").className = !isCode
+        ? "px-2.5 py-1 rounded-md text-[11px] font-mono transition cursor-pointer bg-[#E9F2FF] text-[#1868DB] border border-[#CCE0FF] font-semibold flex items-center gap-1.5"
+        : "px-2.5 py-1 rounded-md text-[11px] font-mono transition cursor-pointer text-[#505258] hover:text-[#101214] flex items-center gap-1.5";
+      if (!attachedFiles.length) {
+        editorCodePane.classList.toggle("hidden", !isCode);
+        editorTestsPane.classList.toggle("hidden", isCode);
+      }
+    }
+
+    function updateCustomCharCounts() {
+      customCodeCount.textContent = `${customCodeInput.value.length.toLocaleString()} / 50,000`;
+      customTestsCount.textContent = `${customTestsInput.value.length.toLocaleString()} / 50,000`;
+      const hasTests = customTestsInput.value.trim().length > 0;
+      testAutoPill.textContent = hasTests ? "Custom" : "Auto";
+      testAutoPill.className = hasTests
+        ? "px-1.5 py-0.2 rounded text-[9px] bg-[#E9F2FF] text-[#1868DB] border border-[#CCE0FF]"
+        : "px-1.5 py-0.2 rounded text-[9px] bg-[#DCFFF1] text-[#1F845A] border border-[#BAF3DB]";
+      testStatusHint.textContent = hasTests
+        ? "Using custom pytest assertions"
+        : "Leave blank for autonomous bug discovery";
+    }
+
+    function loadCustomSample(sampleKey) {
+      const sample = CUSTOM_SAMPLES[sampleKey];
+      if (!sample) return;
+      selectShowcaseTab("workbench");
+      clearAttachedFiles();
+      switchInputMode("custom");
+      customCodeInput.value = sample.code;
+      customTestsInput.value = sample.tests;
+      updateCustomCharCounts();
+      switchEditorSubTab("code");
+    }
+
+    function clearAttachedFiles() {
+      attachedFiles = [];
+      attachedFilesBar.classList.add("hidden");
+      syncInstallDepsRow();
+      switchEditorSubTab(editorSubTab);
+      document.getElementById("py-file-input").value = "";
+      document.getElementById("dir-file-input").value = "";
+    }
+
+    async function handlePyFiles(fileList) {
+      const skipSegments = new Set([".venv", "venv", "__pycache__", ".pytest_cache", ".git", "node_modules"]);
+      const rawFiles = Array.from(fileList).filter((f) => {
+        if (!f.name.endsWith(".py")) return false;
+        const parts = (f.webkitRelativePath || f.name).replaceAll("\\", "/").split("/");
+        return !parts.some((p) => skipSegments.has(p));
+      });
+      if (!rawFiles.length) return;
+
+      const rels = rawFiles.map((f) => (f.webkitRelativePath || f.name).replaceAll("\\", "/"));
+      const prefixes = new Set(rels.map((r) => (r.includes("/") ? r.split("/")[0] : "")));
+      const [onlyPrefix] = prefixes;
+      const stripTop = prefixes.size === 1 && Boolean(onlyPrefix) && rels.every((r) => r.includes("/"));
+
+      const items = await Promise.all(
+        rawFiles.map(async (f, idx) => {
+          let rel = rels[idx];
+          if (stripTop) rel = rel.split("/").slice(1).join("/");
+          return { path: rel, content: await f.text() };
+        })
+      );
+
+      if (items.length <= 2) {
+        const testItem = items.find(
+          (i) => i.path.startsWith("test_") || i.path.endsWith("_test.py")
+        );
+        const codeItems = items.filter((i) => i !== testItem);
+        if (codeItems.length <= 1) {
+          clearAttachedFiles();
+          if (codeItems[0]) customCodeInput.value = codeItems[0].content;
+          if (testItem) customTestsInput.value = testItem.content;
+          else if (codeItems[0]) customTestsInput.value = "";
+          updateCustomCharCounts();
+          return;
+        }
+      }
+
+      attachedFiles = items;
+      attachedFilesBar.classList.remove("hidden");
+      syncInstallDepsRow();
+      editorCodePane.classList.add("hidden");
+      editorTestsPane.classList.add("hidden");
+      attachedFilesList.innerHTML = items
+        .map(
+          (i) =>
+            `<span class="px-2 py-0.5 rounded-full bg-[#E9F2FF] border border-[#CCE0FF] text-[#1868DB] font-mono text-[10px]">${escapeHtml(i.path)}</span>`
+        )
+        .join("");
+    }
+
+    function showZipStatus(text, isError = false) {
+      const label = document.getElementById("zip-selected-label");
+      label.textContent = text;
+      label.className = isError
+        ? "mt-3 text-[11px] font-mono text-[#AE2E24]"
+        : "mt-3 text-[11px] font-mono text-[#1F845A]";
+    }
+
+    async function handleZipFile(file) {
+      if (!file) return;
+      if (!file.name.toLowerCase().endsWith(".zip")) {
+        selectedZipFile = null;
+        showZipStatus("Please select a valid .zip archive.", true);
+        return;
+      }
+      if (file.size <= 0) {
+        selectedZipFile = null;
+        showZipStatus("Selected .zip archive is empty.", true);
+        return;
+      }
+      if (file.size > 250 * 1024 * 1024) {
+        selectedZipFile = null;
+        showZipStatus("Archive exceeds 250 MB limit.", true);
+        return;
+      }
+      selectedZipFile = file;
+      const sizeText = file.size >= 1024 * 1024
+        ? `${(file.size / (1024 * 1024)).toFixed(2)} MB`
+        : `${Math.max(1, Math.round(file.size / 1024))} KB`;
+      showZipStatus(`Ready: ${file.name} (${sizeText})`);
+      if (currentStatus !== "RUNNING") {
+        runBtn.disabled = false;
+      }
+    }
+
+    function switchInputMode(mode) {
+      inputMode = mode;
+      document.querySelectorAll(".mode-tab").forEach((btn) => {
+        const active = btn.dataset.mode === mode;
+        btn.className = active
+          ? "mode-tab px-3 py-1.5 rounded-full text-xs font-semibold transition cursor-pointer bg-[#101214] text-white"
+          : "mode-tab px-3 py-1.5 rounded-full text-xs font-medium transition cursor-pointer text-[#505258] hover:text-[#101214] hover:bg-[#F1F2F4]";
+      });
+      document.getElementById("panel-mode-custom").classList.toggle("hidden", mode !== "custom");
+      document.getElementById("panel-mode-zip").classList.toggle("hidden", mode !== "zip");
+      document.getElementById("panel-mode-github").classList.toggle("hidden", mode !== "github");
+      syncInstallDepsRow();
+    }
+
+    function syncInstallDepsRow() {
+      const row = document.getElementById("install-deps-row");
+      if (!row) return;
+      const show = inputMode === "zip" || inputMode === "github" || attachedFiles.length > 0;
+      row.classList.toggle("hidden", !show);
+    }
+
+    function syncIdentityBadges(userId, debugId, researchId) {
+      if (userId && USER_ID_RE.test(userId)) {
+        currentUserId = userId;
+        localStorage.setItem(USER_ID_KEY, userId);
+      }
+      badgeUserId.textContent = `user ${currentUserId}`;
+      document.getElementById("history-db-label").textContent = `data/users/${currentUserId}.db`;
+      if (debugId) {
+        currentDebugId = debugId;
+        badgeDebugId.textContent = `debug ${debugId}`;
+        badgeDebugId.classList.remove("hidden");
+      } else {
+        badgeDebugId.classList.add("hidden");
+      }
+      if (researchId) {
+        currentResearchId = researchId;
+        badgeResearchId.textContent = `research ${researchId}`;
+        badgeResearchId.classList.remove("hidden");
+      } else {
+        badgeResearchId.classList.add("hidden");
+      }
+    }
+
+    function renderDeepResearch(report) {
+      if (!report) {
+        deepResearchPanel.classList.add("hidden");
+        return;
+      }
+      deepResearchPanel.classList.remove("hidden");
+      document.getElementById("dr-research-id").textContent = report.research_id || currentResearchId || "";
+      document.getElementById("dr-category").textContent = report.failure_category || "Analysis";
+      document.getElementById("dr-root-cause").textContent = report.root_cause_summary || "";
+      document.getElementById("dr-strategy").textContent = report.recommended_strategy || "";
+
+      const ast = report.ast_symbols || {};
+      const symbolPills = [];
+      for (const cls of (ast.classes || []).slice(0, 8)) symbolPills.push(`class ${cls}`);
+      for (const fn of (ast.functions || []).slice(0, 12)) symbolPills.push(`def ${fn}`);
+      for (const imp of (ast.imports || []).slice(0, 8)) symbolPills.push(`import ${imp}`);
+      document.getElementById("dr-ast-symbols").innerHTML = symbolPills.length
+        ? symbolPills
+            .map((s) => `<span class="px-2 py-0.5 rounded-full bg-white border border-[#DDDEE1] font-mono text-[10px] text-[#1868DB]">${escapeHtml(s)}</span>`)
+            .join("")
+        : '<span class="text-[#505258]">No parsed symbols</span>';
+
+      const risks = report.edge_case_risks || [];
+      document.getElementById("dr-risks").innerHTML = risks.length
+        ? risks.map((r) => `<li>${escapeHtml(r)}</li>`).join("")
+        : '<li class="text-[#505258]">None flagged</li>';
+    }
+
+    function switchTab(tabName) {
+      document.querySelectorAll(".nav-tab").forEach((btn) => {
+        const active = btn.dataset.tab === tabName;
+        const isMobile = btn.classList.contains("px-2.5");
+        if (isMobile) {
+          btn.className = active
+            ? "nav-tab px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer bg-[#E9F2FF] text-[#1868DB]"
+            : "nav-tab px-2.5 py-1 rounded-md text-xs font-medium cursor-pointer text-[#292A2E]";
+        } else {
+          btn.className = active
+            ? "nav-tab px-3 py-1.5 rounded-lg text-[13px] font-semibold transition cursor-pointer bg-[#E9F2FF] text-[#1868DB]"
+            : "nav-tab px-3 py-1.5 rounded-lg text-[13px] font-medium transition cursor-pointer text-[#292A2E] hover:bg-[#F1F2F4] hover:text-[#101214]";
+        }
+      });
+      document.getElementById("view-console").classList.toggle("hidden", tabName !== "console");
+      document.getElementById("view-history").classList.toggle("hidden", tabName !== "history");
+      document.getElementById("view-memory").classList.toggle("hidden", tabName !== "memory");
+      document.getElementById("view-api").classList.toggle("hidden", tabName !== "api");
+      if (tabName === "memory") loadMemoryBank();
+      if (tabName === "history") loadUserHistory();
+    }
+
+    async function checkHealth() {
+      const pill = document.getElementById("health-pill");
+      const dot = document.getElementById("health-dot");
+      const text = document.getElementById("health-text");
+      try {
+        const res = await fetch("/api/health");
+        if (!res.ok) throw new Error("Health check failed");
+        const health = await res.json();
+        if (health.paused) {
+          pill.className = "hidden lg:flex items-center gap-2 px-3 py-1 rounded-full text-xs font-medium text-[#7F5F01] bg-[#FFF7D6] border border-[#F5CD47]";
+          dot.className = "w-2 h-2 rounded-full bg-[#FCA700]";
+          text.textContent = "Paused";
+        } else {
+          pill.className = "hidden lg:flex items-center gap-2 px-3 py-1 rounded-full text-xs font-medium text-[#1F845A] bg-[#DCFFF1] border border-[#BAF3DB]";
+          dot.className = "w-2 h-2 rounded-full bg-[#22A06B]";
+          text.textContent = "Operational";
+        }
+      } catch {
+        pill.className = "hidden lg:flex items-center gap-2 px-3 py-1 rounded-full text-xs font-medium text-[#AE2E24] bg-[#FFECEB] border border-[#F87168]";
+        dot.className = "w-2 h-2 rounded-full bg-[#E2483D]";
+        text.textContent = "Offline";
+      }
+    }
+
+    function setStatus(status) {
+      currentStatus = status;
+      statusPill.textContent = status.replaceAll("_", " ");
+      statusPill.className =
+        "px-3 py-0.5 rounded-full text-[11px] font-semibold " +
+        (STATUS_STYLES[status] || STATUS_STYLES.READY);
+    }
+
+    async function loadScenarios() {
+      const res = await fetch("/api/scenarios");
+      const data = await res.json();
+      const list = data.scenarios || [];
+      const optgroup = document.getElementById("sample-repos-optgroup");
+      optgroup.innerHTML = list
+        .map((s) => `<option value="scenario:${escapeHtml(s.id)}">${escapeHtml(s.title)}</option>`)
+        .join("");
+    }
+
+    function renderStepper(traceEvents = [], activeNode = null, status = "READY") {
+      const seen = {};
+      for (const evt of traceEvents) seen[evt.node] = evt.status;
+      const escalated = Boolean(seen["escalate"]) || status === "ESCALATED";
+
+      stepperEl.innerHTML = PIPELINE_STEPS.map((step, index) => {
+        const isFinalize = step.id === "finalize";
+        const displayLabel = isFinalize && escalated ? "Escalate" : step.label;
+        const nodeStatus = isFinalize && seen["escalate"] ? seen["escalate"] : seen[step.id];
+
+        let cardClass = "bg-[#F8F8F8] border border-[#DDDEE1] text-[#505258]";
+        let icon = `<span class="text-[10px] font-mono text-[#6B6E76]">0${index + 1}</span>`;
+        let subText = "Pending";
+
+        if (activeNode === step.id && status === "PAUSED_FOR_APPROVAL") {
+          cardClass = "bg-[#FFF7D6] border border-[#FCA700] text-[#7F5F01]";
+          icon = `<span class="w-2 h-2 rounded-full bg-[#FCA700] animate-pulse"></span>`;
+          subText = "Review";
+        } else if (["PASSED", "OK", "APPROVED"].includes(nodeStatus)) {
+          cardClass = "bg-[#DCFFF1] border border-[#BAF3DB] text-[#1F845A]";
+          icon = `<svg class="w-3.5 h-3.5 text-[#1F845A]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>`;
+          subText = nodeStatus;
+        } else if (["FAILED", "REJECTED", "ESCALATED", "UNFIXABLE_ENV"].includes(nodeStatus)) {
+          cardClass = "bg-[#FFF7D6] border border-[#F5CD47] text-[#7F5F01]";
+          icon = `<span class="w-2 h-2 rounded-full bg-[#FCA700]"></span>`;
+          subText = nodeStatus === "UNFIXABLE_ENV" ? "ENV BLOCKED" : nodeStatus;
+        } else if (activeNode === step.id && status === "RUNNING") {
+          cardClass = "bg-[#E9F2FF] border border-[#1868DB] text-[#1868DB] animate-pulse";
+          icon = `<span class="w-2 h-2 rounded-full bg-[#1868DB]"></span>`;
+          subText = "Running";
+        }
+
+        return `
+          <div class="rounded-xl p-2.5 transition ${cardClass}">
+            <div class="flex items-center justify-between">
+              ${icon}
+              <span class="text-[10px] font-mono font-semibold opacity-90">${escapeHtml(subText)}</span>
+            </div>
+            <div class="text-xs font-semibold mt-1.5 text-[#101214]">${escapeHtml(displayLabel)}</div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    function badgeClassFor(nodeStatus) {
+      if (["PASSED", "OK", "APPROVED"].includes(nodeStatus)) {
+        return "bg-[#DCFFF1] text-[#1F845A] border-[#BAF3DB]";
+      }
+      if (["FAILED", "ESCALATED", "REJECTED", "UNFIXABLE_ENV"].includes(nodeStatus)) {
+        return "bg-[#FFF7D6] text-[#7F5F01] border-[#F5CD47]";
+      }
+      return "bg-[#F1F2F4] text-[#292A2E] border-[#DDDEE1]";
+    }
+
+    function buildRawPayload(evt, snapshot, index) {
+      const payload = { index, ...evt };
+      if (evt.node === "researcher" && snapshot.inspected_files?.length) {
+        payload.inspected_files = snapshot.inspected_files;
+        payload.target_file = snapshot.target_file;
+      }
+      if (evt.node === "patcher" && snapshot.memory_hits?.length) {
+        payload.memory_hits = snapshot.memory_hits;
+      }
+      if (evt.node === "critic" && snapshot.safety_report) {
+        payload.safety_report = snapshot.safety_report;
+      }
+      return JSON.stringify(payload, null, 2);
+    }
+
+    function renderTraceEvents(snapshot) {
+      const traceEvents = snapshot.trace_events || [];
+      traceCountEl.textContent = `${traceEvents.length} event${traceEvents.length === 1 ? "" : "s"}`;
+
+      if (!traceEvents.length) {
+        traceListEl.innerHTML = '<div class="p-4 rounded-xl atlassian-subcard text-xs text-[#505258] italic">Initializing workflow...</div>';
+        return;
+      }
+
+      const inspected = snapshot.inspected_files || [];
+      const memoryHits = snapshot.memory_hits || [];
+
+      traceListEl.innerHTML = traceEvents
+        .map((evt, idx) => {
+          const traceKey = `${idx}:${evt.node}`;
+          const isOpen = expandedTraceKeys.has(traceKey);
+          let extras = "";
+
+          if (evt.node === "researcher" && inspected.length) {
+            const pills = inspected
+              .map(
+                (f) =>
+                  `<span class="px-2 py-0.5 rounded-full bg-[#E9F2FF] border border-[#CCE0FF] text-[#1868DB] font-mono text-[11px]">${escapeHtml(f)}</span>`
+              )
+              .join('<span class="text-[#8590A2] text-xs">→</span>');
+            extras = `<div class="pt-1.5 flex flex-wrap items-center gap-1.5"><span class="text-[11px] text-[#505258] mr-0.5">Hunted:</span>${pills}</div>`;
+          }
+
+          if (evt.node === "patcher" && memoryHits.length) {
+            extras = `<div class="pt-1.5"><span class="px-2.5 py-0.5 rounded-full bg-[#F3E8FF] border border-[#DFD8FD] text-[#6E5DC6] text-[11px] font-semibold">Memory Hit (${memoryHits.length})</span></div>`;
+          }
+
+          const rawJson = buildRawPayload(evt, snapshot, idx);
+
+          return `
+            <div class="atlassian-subcard rounded-xl p-3.5 space-y-1.5 transition">
+              <div class="flex items-center justify-between gap-2 flex-wrap">
+                <div class="flex items-center gap-2">
+                  <span class="text-xs font-bold text-[#101214] font-mono">${escapeHtml(evt.node)}</span>
+                  <span class="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-semibold border ${badgeClassFor(evt.status)}">
+                    ${escapeHtml(evt.status)}
+                  </span>
+                </div>
+                <div class="flex items-center gap-2">
+                  <span class="text-[11px] font-mono text-[#505258]">${evt.latency_ms} ms</span>
+                  <button data-trace-key="${escapeHtml(traceKey)}" class="raw-json-btn px-2.5 py-0.5 rounded-full text-[10px] font-mono transition cursor-pointer ${isOpen ? "bg-[#E9F2FF] text-[#1868DB] border border-[#CCE0FF]" : "bg-white text-[#505258] hover:text-[#101214] border border-[#DDDEE1]"}">
+                    { } Raw JSON
+                  </button>
+                </div>
+              </div>
+              <p class="text-xs text-[#292A2E] leading-relaxed">${escapeHtml(evt.summary)}</p>
+              ${extras}
+              <pre class="${isOpen ? "" : "hidden "}mt-2 p-3 rounded-lg code-surface text-[11px] font-mono overflow-x-auto">${escapeHtml(rawJson)}</pre>
+            </div>
+          `;
+        })
+        .join("");
+
+      traceListEl.querySelectorAll(".raw-json-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const key = btn.dataset.traceKey;
+          if (expandedTraceKeys.has(key)) expandedTraceKeys.delete(key);
+          else expandedTraceKeys.add(key);
+          renderTraceEvents(snapshot);
+        });
+      });
+    }
+
+    function renderSafetyCard(safety) {
+      if (!safety) {
+        safetyCard.classList.add("hidden");
+        return;
+      }
+      safetyCard.classList.remove("hidden");
+      document.getElementById("safety-score").textContent = `Confidence: ${safety.confidence_score}/100`;
+      document.getElementById("safety-integrity").textContent = safety.test_integrity || "VERIFIED";
+      const advEl = document.getElementById("safety-adversarial");
+      advEl.textContent = safety.adversarial_tests_passed ? "PASSED" : "ADVISORY";
+      advEl.className = safety.adversarial_tests_passed
+        ? "font-mono font-bold text-[#1F845A] mt-1"
+        : "font-mono font-bold text-[#946F00] mt-1";
+      document.getElementById("safety-ast").textContent = safety.ast_valid ? "VALID" : "INVALID";
+      document.getElementById("safety-blast").textContent = `${safety.lines_changed} lines`;
+      document.getElementById("safety-hypothesis").textContent = safety.attack_hypothesis
+        ? `Critic Hypothesis: ${safety.attack_hypothesis}`
+        : "";
+      document.getElementById("safety-breakdown").textContent = safety.score_summary
+        ? `Measured Basis: ${safety.score_summary}`
+        : "";
+    }
+
+    function renderDiff(diffText) {
+      if (!diffText) {
+        hitlDiff.innerHTML = '<span class="text-slate-400">(No changes)</span>';
+        return;
+      }
+      const lines = diffText.split("\n").map((line) => {
+        const safe = escapeHtml(line);
+        if (line.startsWith("+++") || line.startsWith("---")) return `<div class="text-slate-300 font-semibold">${safe}</div>`;
+        if (line.startsWith("@@")) return `<div class="text-sky-300">${safe}</div>`;
+        if (line.startsWith("+")) return `<div class="bg-emerald-500/20 text-emerald-200 px-1.5 rounded">${safe}</div>`;
+        if (line.startsWith("-")) return `<div class="bg-rose-500/20 text-rose-200 px-1.5 rounded">${safe}</div>`;
+        return `<div class="text-slate-400 px-1.5">${safe}</div>`;
+      });
+      hitlDiff.innerHTML = lines.join("");
+    }
+
+    function clearColdStartTimer() {
+      if (coldStartTimer) {
+        clearTimeout(coldStartTimer);
+        coldStartTimer = null;
+      }
+      coldStartBanner.classList.add("hidden");
+    }
+
+    function handleSnapshot(snapshot) {
+      clearColdStartTimer();
+      setStatus(snapshot.status);
+      syncIdentityBadges(snapshot.user_id, snapshot.debug_id, snapshot.research_id);
+      renderDeepResearch(snapshot.research_report);
+      retryBadge.textContent = `Attempts ${snapshot.retry_count || 0}/3`;
+      if (snapshot.fixed_code) latestFixedCode = snapshot.fixed_code;
+      if (snapshot.diff_text) latestDiffText = snapshot.diff_text;
+      if (snapshot.target_file) latestTargetFile = snapshot.target_file;
+
+      renderStepper(snapshot.trace_events, snapshot.active_node, snapshot.status);
+      renderTraceEvents(snapshot);
+
+      if (snapshot.status === "PAUSED_FOR_APPROVAL") {
+        hitlPanel.classList.remove("hidden");
+        hitlTargetBadge.textContent = snapshot.target_file || "Awaiting Decision";
+        diffFileHint.textContent = snapshot.target_file || "";
+        hitlExplanation.textContent = snapshot.explanation || "";
+        renderSafetyCard(snapshot.safety_report);
+        renderDiff(snapshot.diff_text || "");
+        approveBtn.disabled = false;
+        rejectBtn.disabled = false;
+        runBtn.disabled = false;
+      } else {
+        hitlPanel.classList.add("hidden");
+      }
+
+      if (snapshot.status === "COMPLETED") {
+        finalPanel.className = "rounded-2xl p-5 space-y-3 border bg-[#F8FDFB] border-[#BAF3DB]";
+        finalTitle.textContent = "Verification Result";
+        finalTitle.className = "text-sm font-bold text-[#1F845A]";
+        finalBadge.textContent = snapshot.final_status || "HEALED";
+        finalBadge.className = "px-3 py-0.5 rounded-full text-[11px] font-mono font-semibold border bg-[#DCFFF1] text-[#1F845A] border-[#BAF3DB]";
+        finalOutput.textContent = snapshot.ci_logs || "All tests passed.";
+        copyFixedBtn.classList.toggle("hidden", !latestFixedCode);
+        downloadPatchBtn.classList.toggle("hidden", !latestDiffText);
+        runBtn.disabled = false;
+        loadMemoryBank();
+        if (currentSource) currentSource.close();
+      } else if (snapshot.status === "ESCALATED") {
+        finalPanel.className = "rounded-2xl p-5 space-y-3 border bg-[#FFFDF5] border-[#F5CD47]";
+        finalTitle.textContent = "Escalation Summary";
+        finalTitle.className = "text-sm font-bold text-[#7F5F01]";
+        finalBadge.textContent = snapshot.final_status || "ESCALATED";
+        finalBadge.className = "px-3 py-0.5 rounded-full text-[11px] font-mono font-semibold border bg-[#FFF7D6] text-[#7F5F01] border-[#F5CD47]";
+        finalOutput.textContent =
+          `Status: ${snapshot.final_status}\nRetries used: ${snapshot.retry_count}/3\n\nLatest pytest output:\n${snapshot.ci_logs || ""}`;
+        copyFixedBtn.classList.add("hidden");
+        downloadPatchBtn.classList.add("hidden");
+        runBtn.disabled = false;
+        if (currentSource) currentSource.close();
+      } else if (snapshot.status === "ERROR") {
+        finalPanel.className = "rounded-2xl p-5 space-y-3 border bg-[#FFF8F7] border-[#F87168]";
+        finalTitle.textContent = "Pipeline Error";
+        finalTitle.className = "text-sm font-bold text-[#AE2E24]";
+        finalBadge.textContent = "ERROR";
+        finalBadge.className = "px-3 py-0.5 rounded-full text-[11px] font-mono font-semibold border bg-[#FFECEB] text-[#AE2E24] border-[#F87168]";
+        finalOutput.textContent = snapshot.error || "Unexpected execution error.";
+        copyFixedBtn.classList.add("hidden");
+        downloadPatchBtn.classList.add("hidden");
+        runBtn.disabled = false;
+        if (currentSource) currentSource.close();
+      }
+    }
+
+    function renderMemoryTable(filterText = "") {
+      const tbody = document.getElementById("memory-table-body");
+      const q = filterText.trim().toLowerCase();
+      const filtered = q
+        ? memoryFixes.filter((f) =>
+            [f.error_type, f.target_file, f.root_cause, f.fix_pattern].join(" ").toLowerCase().includes(q)
+          )
+        : memoryFixes;
+
+      if (!filtered.length) {
+        tbody.innerHTML = `<tr><td colspan="5" class="py-10 px-4 text-center text-[#505258]">${memoryFixes.length ? "No matching fixes found." : "No learned fixes stored yet. Approve a patch to persist it."}</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = filtered
+        .map(
+          (f) => `
+          <tr class="hover:bg-[#F8F8F8] transition">
+            <td class="py-3 px-4 font-mono"><span class="px-2.5 py-0.5 rounded-full bg-[#F3E8FF] border border-[#DFD8FD] text-[#6E5DC6] text-[11px]">${escapeHtml(f.error_type)}</span></td>
+            <td class="py-3 px-4 font-mono text-[#1868DB]">${escapeHtml(f.target_file)}</td>
+            <td class="py-3 px-4 text-[#292A2E] max-w-xs">${escapeHtml(f.root_cause)}</td>
+            <td class="py-3 px-4 text-[#101214] max-w-md">${escapeHtml(f.fix_pattern)}</td>
+            <td class="py-3 px-4 font-mono text-[#505258] whitespace-nowrap">${escapeHtml(f.created_at || "")}</td>
+          </tr>
+        `
+        )
+        .join("");
+    }
+
+    async function loadMemoryBank() {
+      try {
+        const res = await fetch("/api/memory");
+        const data = await res.json();
+        memoryFixes = data.fixes || [];
+        renderMemoryTable(document.getElementById("memory-search").value);
+      } catch {
+        memoryFixes = [];
+        renderMemoryTable();
+      }
+    }
+
+    function renderHistoryCodeView() {
+      const codeEl = document.getElementById("hist-detail-code");
+      if (!historyDetailData) return;
+      if (historyCodeTab === "original") codeEl.textContent = historyDetailData.original_code || "(empty)";
+      else if (historyCodeTab === "healed") codeEl.textContent = historyDetailData.healed_code || "(not healed yet)";
+      else if (historyCodeTab === "diff") codeEl.textContent = historyDetailData.unified_diff || "(no diff)";
+      else codeEl.textContent = historyDetailData.original_tests || "(none — Bug Hunter auto-generated tests)";
+      document.querySelectorAll(".hist-code-tab").forEach((b) => {
+        const active = b.dataset.hview === historyCodeTab;
+        b.className = active
+          ? "hist-code-tab px-3 py-1 rounded-full text-[11px] font-mono bg-[#101214] text-white cursor-pointer"
+          : "hist-code-tab px-3 py-1 rounded-full text-[11px] font-mono text-[#505258] hover:text-[#101214] bg-[#F1F2F4] cursor-pointer";
+      });
+    }
+
+    async function inspectDebugSession(debugId) {
+      try {
+        const res = await fetch(`/api/debug/${encodeURIComponent(debugId)}`, { headers: apiHeaders() });
+        if (!res.ok) return;
+        const data = await res.json();
+        historyDetailData = data;
+        historyCodeTab = "original";
+        document.getElementById("history-detail-panel").classList.remove("hidden");
+        document.getElementById("hist-detail-debug-id").textContent = data.debug_id;
+        document.getElementById("hist-detail-research-id").textContent = data.research_id || "no research_id";
+        document.getElementById("hist-detail-status").textContent = data.status || "";
+        const rb = document.getElementById("hist-research-box");
+        if (data.research_report) {
+          rb.classList.remove("hidden");
+          document.getElementById("hist-research-root").textContent = `Root cause: ${data.research_report.root_cause_summary || ""}`;
+          document.getElementById("hist-research-strategy").textContent = `Strategy: ${data.research_report.recommended_strategy || ""}`;
+        } else {
+          rb.classList.add("hidden");
+        }
+        renderHistoryCodeView();
+      } catch {}
+    }
+
+    const selectedHistoryIds = new Set();
+
+    function syncHistorySelectionUI() {
+      const boxes = Array.from(document.querySelectorAll(".hist-row-checkbox"));
+      const selectAll = document.getElementById("hist-select-all");
+      const bulkBtn = document.getElementById("delete-selected-history-btn");
+      const checkedCount = boxes.filter((b) => b.checked).length;
+
+      if (selectAll) {
+        selectAll.checked = boxes.length > 0 && checkedCount === boxes.length;
+        selectAll.indeterminate = checkedCount > 0 && checkedCount < boxes.length;
+      }
+      if (bulkBtn) {
+        bulkBtn.textContent = `Delete Selected (${selectedHistoryIds.size})`;
+        bulkBtn.classList.toggle("hidden", selectedHistoryIds.size === 0);
+      }
+    }
+
+    async function loadUserHistory() {
+      const tbody = document.getElementById("history-table-body");
+      try {
+        const res = await fetch("/api/history", { headers: apiHeaders() });
+        const data = await res.json();
+        if (data.user_id) syncIdentityBadges(data.user_id, currentDebugId, currentResearchId);
+        const sessions = data.sessions || [];
+        const visibleIds = new Set(sessions.map((s) => s.debug_id));
+        for (const id of Array.from(selectedHistoryIds)) {
+          if (!visibleIds.has(id)) selectedHistoryIds.delete(id);
+        }
+
+        if (!sessions.length) {
+          tbody.innerHTML = '<tr><td colspan="8" class="py-10 px-4 text-center text-[#505258]">No debug sessions stored for this user yet.</td></tr>';
+          syncHistorySelectionUI();
+          return;
+        }
+        tbody.innerHTML = sessions
+          .map(
+            (s) => `
+            <tr class="hover:bg-[#F8F8F8] transition">
+              <td class="py-3 pl-4 pr-2">
+                <input type="checkbox" data-debug-id="${escapeHtml(s.debug_id)}" ${selectedHistoryIds.has(s.debug_id) ? "checked" : ""} aria-label="Select ${escapeHtml(s.debug_id)}" class="hist-row-checkbox w-3.5 h-3.5 rounded accent-[#1868DB] cursor-pointer" />
+              </td>
+              <td class="py-3 px-4 font-mono font-semibold text-[#1868DB]">${escapeHtml(s.debug_id)}</td>
+              <td class="py-3 px-4 font-mono text-[#6E5DC6]">${escapeHtml(s.research_id || "-")}</td>
+              <td class="py-3 px-4 font-mono text-[#292A2E]">${escapeHtml(s.scenario_id || "")}</td>
+              <td class="py-3 px-4 font-mono text-[#101214]">${escapeHtml(s.status || "")}</td>
+              <td class="py-3 px-4 font-mono font-semibold text-[#1F845A]">${s.confidence_score != null ? `${s.confidence_score}/100` : "-"}</td>
+              <td class="py-3 px-4 font-mono text-[#505258] whitespace-nowrap">${escapeHtml((s.updated_at || "").slice(0, 19))}</td>
+              <td class="py-3 px-4">
+                <div class="flex items-center gap-1.5">
+                  <button data-debug-id="${escapeHtml(s.debug_id)}" class="inspect-hist-btn px-3 py-1 rounded-full bg-white hover:bg-[#F1F2F4] border border-[#DDDEE1] text-[11px] font-mono text-[#101214] cursor-pointer">Inspect</button>
+                  <button data-debug-id="${escapeHtml(s.debug_id)}" class="delete-hist-btn px-3 py-1 rounded-full bg-[#FFECEB] hover:bg-[#FFD5D2] border border-[#F87168] text-[11px] font-mono text-[#AE2E24] cursor-pointer">Delete</button>
+                </div>
+              </td>
+            </tr>
+          `
+          )
+          .join("");
+        tbody.querySelectorAll(".hist-row-checkbox").forEach((box) => {
+          box.addEventListener("change", () => {
+            if (box.checked) selectedHistoryIds.add(box.dataset.debugId);
+            else selectedHistoryIds.delete(box.dataset.debugId);
+            syncHistorySelectionUI();
+          });
+        });
+        tbody.querySelectorAll(".inspect-hist-btn").forEach((btn) => {
+          btn.addEventListener("click", () => inspectDebugSession(btn.dataset.debugId));
+        });
+        tbody.querySelectorAll(".delete-hist-btn").forEach((btn) => {
+          btn.addEventListener("click", () => deleteSingleHistoryEntry(btn.dataset.debugId));
+        });
+        syncHistorySelectionUI();
+      } catch {
+        tbody.innerHTML = '<tr><td colspan="8" class="py-10 px-4 text-center text-[#AE2E24]">Failed to load history.</td></tr>';
+      }
+    }
+
+    async function deleteSelectedHistoryEntries() {
+      const ids = Array.from(selectedHistoryIds);
+      if (!ids.length) return;
+      const bulkBtn = document.getElementById("delete-selected-history-btn");
+      bulkBtn.disabled = true;
+      try {
+        await Promise.all(
+          ids.map((id) =>
+            fetch(`/api/debug/${encodeURIComponent(id)}`, {
+              method: "DELETE",
+              headers: apiHeaders(),
+            })
+          )
+        );
+        ids.forEach((id) => selectedHistoryIds.delete(id));
+        if (historyDetailData?.debug_id && ids.includes(historyDetailData.debug_id)) {
+          historyDetailData = null;
+          document.getElementById("history-detail-panel").classList.add("hidden");
+        }
+        await loadUserHistory();
+      } finally {
+        bulkBtn.disabled = false;
+      }
+    }
+
+    async function deleteSingleHistoryEntry(debugId) {
+      if (!debugId) return;
+      try {
+        const res = await fetch(`/api/debug/${encodeURIComponent(debugId)}`, {
+          method: "DELETE",
+          headers: apiHeaders(),
+        });
+        if (!res.ok) return;
+        if (historyDetailData?.debug_id === debugId) {
+          historyDetailData = null;
+          document.getElementById("history-detail-panel").classList.add("hidden");
+        }
+        await loadUserHistory();
+      } catch {}
+    }
+
+    async function clearAllHistory() {
+      const btn = document.getElementById("clear-history-btn");
+      if (!btn.dataset.confirmPending) {
+        btn.dataset.confirmPending = "1";
+        btn.textContent = "Confirm Clear?";
+        setTimeout(() => {
+          if (btn.dataset.confirmPending) {
+            delete btn.dataset.confirmPending;
+            btn.textContent = "Clear All";
+          }
+        }, 3500);
+        return;
+      }
+      delete btn.dataset.confirmPending;
+      btn.textContent = "Clear All";
+      try {
+        const res = await fetch("/api/history", {
+          method: "DELETE",
+          headers: apiHeaders(),
+        });
+        if (!res.ok) return;
+        historyDetailData = null;
+        document.getElementById("history-detail-panel").classList.add("hidden");
+        await loadUserHistory();
+      } catch {}
+    }
+
+    async function bootAuthSession() {
+      const slot = document.getElementById("auth-nav-slot");
+      if (!slot) return;
+      try {
+        const res = await fetch("/api/auth/me", { headers: apiHeaders() });
+        const data = await res.json();
+        if (data.authenticated && ["google", "github", "email"].includes(data.provider) && data.user) {
+          syncIdentityBadges(data.user.user_id, currentDebugId, currentResearchId);
+          const displayName = data.user.name || data.user.email || "Developer";
+          const avatarHtml = data.user.picture
+            ? `<img src="${escapeHtml(data.user.picture)}" alt="" class="w-6 h-6 rounded-full border border-[#DDDEE1]" />`
+            : `<span class="w-6 h-6 rounded-full bg-[#1868DB] flex items-center justify-center text-[11px] font-bold text-white">${escapeHtml(displayName.trim().charAt(0).toUpperCase() || "A")}</span>`;
+          slot.innerHTML = `
+            <div class="flex items-center gap-2 pl-2 pr-1.5 py-1 rounded-full bg-[#F8F8F8] border border-[#DDDEE1]">
+              ${avatarHtml}
+              <span class="hidden sm:inline text-xs font-semibold text-[#101214] max-w-[120px] truncate">${escapeHtml(displayName)}</span>
+              <button id="nav-signout-btn" class="px-2.5 py-0.5 rounded-full text-[11px] font-medium text-[#505258] hover:text-[#101214] hover:bg-white cursor-pointer transition">Sign out</button>
+            </div>
+          `;
+          document.getElementById("nav-signout-btn").addEventListener("click", async () => {
+            await fetch("/api/auth/logout", { method: "POST" });
+            window.location.href = "/login";
+          });
+        }
+      } catch {}
+    }
+
+    function renderApiDocsCards() {
+      const container = document.getElementById("api-cards");
+      container.innerHTML = API_EXAMPLES.map(
+        (item, idx) => `
+        <div class="atlassian-card rounded-2xl p-5 space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <h2 class="text-sm font-bold text-[#101214]">${escapeHtml(item.title)}</h2>
+              <span class="text-[11px] font-mono text-[#1868DB]">${escapeHtml(item.method)}</span>
+            </div>
+            <button data-copy-idx="${idx}" class="copy-api-btn px-3 py-1 rounded-full bg-[#F8F8F8] hover:bg-[#E9F2FF] text-[11px] font-mono font-semibold text-[#101214] hover:text-[#1868DB] border border-[#DDDEE1] transition cursor-pointer">Copy</button>
+          </div>
+          <pre class="code-surface rounded-xl p-3.5 text-[11px] font-mono overflow-x-auto leading-relaxed">${escapeHtml(item.code)}</pre>
+        </div>
+      `
+      ).join("");
+
+      container.querySelectorAll(".copy-api-btn").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          await navigator.clipboard.writeText(API_EXAMPLES[Number(btn.dataset.copyIdx)].code);
+          btn.textContent = "Copied!";
+          setTimeout(() => (btn.textContent = "Copy"), 1500);
+        });
+      });
+    }
+
+    async function _startRunRequest(requestFn) {
+      const priorPausedId = currentThreadId && currentStatus === "PAUSED_FOR_APPROVAL"
+        ? currentThreadId
+        : null;
+
+      if (currentSource) {
+        currentSource.close();
+        currentSource = null;
+      }
+
+      if (priorPausedId) {
+        await fetch(`/api/runs/${priorPausedId}/cancel`, {
+          method: "POST",
+          headers: apiHeaders(),
+        }).catch(() => {});
+      }
+
+      expandedTraceKeys.clear();
+      latestFixedCode = "";
+      latestDiffText = "";
+      currentDebugId = "";
+      currentResearchId = "";
+      syncIdentityBadges(currentUserId, "", "");
+      renderDeepResearch(null);
+      runBtn.disabled = true;
+      hitlPanel.classList.add("hidden");
+      finalPanel.classList.add("hidden");
+      setStatus("RUNNING");
+      retryBadge.textContent = "Attempts 0/3";
+      renderStepper([], "triage", "RUNNING");
+      traceCountEl.textContent = "0 events";
+      traceListEl.innerHTML = '<div class="p-4 rounded-xl atlassian-subcard text-xs text-[#505258] italic">Initializing isolated sandbox workspace...</div>';
+
+      clearColdStartTimer();
+      coldStartTimer = setTimeout(() => {
+        if (currentStatus === "RUNNING") coldStartBanner.classList.remove("hidden");
+      }, 5000);
+
+      try {
+        const res = await requestFn();
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          throw new Error(errData.detail || `Failed to start run (${res.status})`);
+        }
+        const data = await res.json();
+        currentThreadId = data.thread_id;
+        syncIdentityBadges(data.user_id, data.debug_id, data.research_id);
+        threadLabel.textContent = `thread ${currentThreadId.slice(0, 12)}`;
+        threadLabel.classList.remove("hidden");
+
+        currentSource = new EventSource(`/api/runs/${currentThreadId}/stream`);
+        currentSource.onmessage = (event) => handleSnapshot(JSON.parse(event.data));
+        currentSource.onerror = () => {};
+      } catch (err) {
+        clearColdStartTimer();
+        setStatus("ERROR");
+        runBtn.disabled = false;
+        traceListEl.innerHTML = `<div class="p-4 rounded-xl bg-[#FFECEB] border border-[#F87168] text-xs text-[#AE2E24]">${escapeHtml(err.message)}</div>`;
+      }
+    }
+
+    function executePayload(payload) {
+      return _startRunRequest(() =>
+        fetch("/api/runs", {
+          method: "POST",
+          headers: apiHeaders({ "Content-Type": "application/json" }),
+          body: JSON.stringify(payload),
+        })
+      );
+    }
+
+    async function executeZipUpload(file) {
+      const sizeText = file.size >= 1024 * 1024
+        ? `${(file.size / (1024 * 1024)).toFixed(2)} MB`
+        : `${Math.max(1, Math.round(file.size / 1024))} KB`;
+      showZipStatus(`Uploading ${file.name} (${sizeText})...`);
+      const installDeps = Boolean(document.getElementById("install-deps-toggle")?.checked);
+      try {
+        await _startRunRequest(() =>
+          fetch(`/api/runs/upload?install_deps=${installDeps ? "true" : "false"}`, {
+            method: "POST",
+            headers: apiHeaders({ "Content-Type": "application/zip" }),
+            body: file,
+          })
+        );
+      } finally {
+        if (selectedZipFile === file) {
+          showZipStatus(`Ready: ${file.name} (${sizeText})`);
+        }
+      }
+    }
+
+    function startCurrentModeRun() {
+      const installDeps = Boolean(document.getElementById("install-deps-toggle")?.checked);
+      if (inputMode === "custom") {
+        if (attachedFiles.length) {
+          executePayload({ scenario_id: "custom", custom_files: attachedFiles, install_deps: installDeps });
+          return;
+        }
+        executePayload({
+          scenario_id: "custom",
+          custom_code: customCodeInput.value,
+          custom_tests: customTestsInput.value,
+        });
+        return;
+      }
+      if (inputMode === "zip") {
+        if (!selectedZipFile) {
+          showZipStatus("Please select or drop a .zip archive first.", true);
+          return;
+        }
+        executeZipUpload(selectedZipFile);
+        return;
+      }
+      if (inputMode === "github") {
+        executePayload({
+          scenario_id: "github",
+          repo_url: document.getElementById("github-url-input").value.trim(),
+          install_deps: installDeps,
+        });
+      }
+    }
+
+    async function sendDecision(decision) {
+      if (!currentThreadId || currentStatus !== "PAUSED_FOR_APPROVAL") return;
+      approveBtn.disabled = true;
+      rejectBtn.disabled = true;
+      setStatus("RUNNING");
+      await fetch(`/api/runs/${currentThreadId}/decision`, {
+        method: "POST",
+        headers: apiHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({ decision }),
+      });
+    }
+
+    // Event bindings
+    document.querySelectorAll(".nav-tab").forEach((btn) => {
+      btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+    });
+    document.querySelectorAll(".showcase-pill").forEach((btn) => {
+      btn.addEventListener("click", () => selectShowcaseTab(btn.dataset.showcase));
+    });
+    document.querySelectorAll(".mode-tab").forEach((btn) => {
+      btn.addEventListener("click", () => switchInputMode(btn.dataset.mode));
+    });
+    document.getElementById("editor-tab-code").addEventListener("click", () => switchEditorSubTab("code"));
+    document.getElementById("editor-tab-tests").addEventListener("click", () => switchEditorSubTab("tests"));
+
+    document.getElementById("hero-launch-btn").addEventListener("click", () => {
+      const url = document.getElementById("hero-repo-input").value.trim();
+      switchTab("console");
+      selectShowcaseTab("workbench");
+      switchInputMode("github");
+      if (url) {
+        document.getElementById("github-url-input").value = url;
+        document.getElementById("studio-window")?.scrollIntoView({ behavior: "smooth", block: "start" });
+        if (!runBtn.disabled) startCurrentModeRun();
+      } else {
+        document.getElementById("studio-window")?.scrollIntoView({ behavior: "smooth", block: "start" });
+        document.getElementById("github-url-input").focus();
+      }
+    });
+
+    document.querySelectorAll(".quick-sample-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        switchTab("console");
+        loadCustomSample(btn.dataset.quickSample);
+        document.getElementById("studio-window")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      });
+    });
+
+    examplesSelect.addEventListener("change", () => {
+      const val = examplesSelect.value;
+      examplesSelect.value = "";
+      if (!val) return;
+      if (val.startsWith("sample:")) {
+        loadCustomSample(val.slice("sample:".length));
+      } else if (val.startsWith("scenario:") && !runBtn.disabled) {
+        executePayload({ scenario_id: val.slice("scenario:".length) });
+      }
+    });
+
+    runBtn.addEventListener("click", startCurrentModeRun);
+    approveBtn.addEventListener("click", () => sendDecision("approve"));
+    rejectBtn.addEventListener("click", () => sendDecision("reject"));
+
+    copyThreadBtn.addEventListener("click", async () => {
+      if (!currentThreadId) return;
+      await navigator.clipboard.writeText(currentThreadId);
+      copyThreadBtn.textContent = "Copied!";
+      setTimeout(() => (copyThreadBtn.textContent = "Copy Thread ID"), 1500);
+    });
+    copyFixedBtn.addEventListener("click", async () => {
+      if (!latestFixedCode) return;
+      await navigator.clipboard.writeText(latestFixedCode);
+      copyFixedBtn.textContent = "Copied!";
+      setTimeout(() => (copyFixedBtn.textContent = "Copy Fixed Code"), 1500);
+    });
+    downloadPatchBtn.addEventListener("click", () => {
+      if (!latestDiffText) return;
+      const blob = new Blob([latestDiffText], { type: "text/plain;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${(latestTargetFile || "solution.py").replaceAll("/", "_")}.patch`;
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+
+    document.getElementById("py-file-input").addEventListener("change", (e) => handlePyFiles(e.target.files));
+    document.getElementById("dir-file-input").addEventListener("change", (e) => handlePyFiles(e.target.files));
+    const codePanelEl = document.getElementById("panel-mode-custom");
+    codePanelEl.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
+    });
+    codePanelEl.addEventListener("drop", (e) => {
+      const files = Array.from(e.dataTransfer?.files || []);
+      if (!files.length) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const zipFile = files.find((f) => f.name.toLowerCase().endsWith(".zip"));
+      if (zipFile) {
+        switchInputMode("zip");
+        handleZipFile(zipFile);
+        return;
+      }
+      handlePyFiles(files);
+    });
+    document.getElementById("clear-attached-btn").addEventListener("click", clearAttachedFiles);
+
+    const zipInputEl = document.getElementById("zip-file-input");
+    zipInputEl.addEventListener("change", (e) => {
+      const picked = e.target.files[0];
+      if (picked) handleZipFile(picked);
+      zipInputEl.value = "";
+    });
+    const zipPanelEl = document.getElementById("panel-mode-zip");
+    const zipDropzone = document.getElementById("zip-dropzone");
+    zipPanelEl.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
+      zipDropzone.classList.add("border-[#1868DB]");
+    });
+    zipPanelEl.addEventListener("dragleave", (e) => {
+      if (!zipPanelEl.contains(e.relatedTarget)) {
+        zipDropzone.classList.remove("border-[#1868DB]");
+      }
+    });
+    zipPanelEl.addEventListener("drop", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      zipDropzone.classList.remove("border-[#1868DB]");
+      if (e.dataTransfer?.files?.[0]) handleZipFile(e.dataTransfer.files[0]);
+    });
+
+    window.addEventListener("dragover", (e) => {
+      if (e.dataTransfer?.types?.includes("Files")) {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "copy";
+      }
+    });
+    window.addEventListener("drop", (e) => {
+      const files = Array.from(e.dataTransfer?.files || []);
+      if (!files.length) return;
+      e.preventDefault();
+      const zipFile = files.find((f) => f.name.toLowerCase().endsWith(".zip"));
+      if (zipFile) {
+        switchTab("console");
+        selectShowcaseTab("workbench");
+        switchInputMode("zip");
+        handleZipFile(zipFile);
+      }
+    });
+
+    customCodeInput.addEventListener("input", updateCustomCharCounts);
+    customTestsInput.addEventListener("input", updateCustomCharCounts);
+    document.getElementById("memory-search").addEventListener("input", (e) => renderMemoryTable(e.target.value));
+    document.getElementById("refresh-memory-btn").addEventListener("click", loadMemoryBank);
+    document.getElementById("refresh-history-btn").addEventListener("click", loadUserHistory);
+    document.getElementById("delete-selected-history-btn").addEventListener("click", deleteSelectedHistoryEntries);
+    document.getElementById("hist-select-all").addEventListener("change", (e) => {
+      const checked = e.target.checked;
+      document.querySelectorAll(".hist-row-checkbox").forEach((box) => {
+        box.checked = checked;
+        if (checked) selectedHistoryIds.add(box.dataset.debugId);
+        else selectedHistoryIds.delete(box.dataset.debugId);
+      });
+      syncHistorySelectionUI();
+    });
+    document.getElementById("clear-history-btn").addEventListener("click", clearAllHistory);
+    document.getElementById("delete-detail-btn").addEventListener("click", () => {
+      if (historyDetailData?.debug_id) deleteSingleHistoryEntry(historyDetailData.debug_id);
+    });
+    document.getElementById("close-history-detail-btn").addEventListener("click", () => {
+      document.getElementById("history-detail-panel").classList.add("hidden");
+    });
+    document.querySelectorAll(".hist-code-tab").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        historyCodeTab = btn.dataset.hview;
+        renderHistoryCodeView();
+      });
+    });
+
+    document.addEventListener("keydown", (e) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const tag = document.activeElement?.tagName;
+      if (["INPUT", "TEXTAREA", "SELECT"].includes(tag)) return;
+      const key = e.key.toLowerCase();
+      if (key === "r" && !runBtn.disabled) {
+        e.preventDefault();
+        switchTab("console");
+        selectShowcaseTab("workbench");
+        startCurrentModeRun();
+      } else if (key === "a" && currentStatus === "PAUSED_FOR_APPROVAL" && !approveBtn.disabled) {
+        e.preventDefault();
+        sendDecision("approve");
+      } else if (key === "x" && currentStatus === "PAUSED_FOR_APPROVAL" && !rejectBtn.disabled) {
+        e.preventDefault();
+        sendDecision("reject");
+      }
+    });
+
+    // Init
+    syncIdentityBadges(currentUserId, "", "");
+    bootAuthSession();
+    loadCustomSample("code_only_bug");
+    renderStepper();
+    renderApiDocsCards();
+    checkHealth();
+    setInterval(checkHealth, 15000);
+    loadScenarios();
+    loadMemoryBank();
+  </script>
+</body>
+</html>
