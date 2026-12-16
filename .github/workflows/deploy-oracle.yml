@@ -1,0 +1,151 @@
+name: Deploy AegisCI to Oracle Cloud
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-oracle
+  cancel-in-progress: false
+
+jobs:
+  ci-verify:
+    name: Verify Python Compile & Guardrails
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Compile check agent, server, CLI, and evals
+        run: python -m compileall -q agent server.py run_agent.py evals
+
+      - name: Run fast non-LLM guardrail, tenant DB, env, and UI checks
+        run: |
+          python - <<'EOF'
+          import tempfile
+          from pathlib import Path
+          import server
+          from agent.env_manager import extract_repo_requirements, resolve_packages_for_modules
+          from agent.sandbox_guard import validate_custom_code, validate_workspace_files
+          from agent.tools import hash_test_files
+          from agent.user_store import create_debug_session, delete_debug_session, get_debug_detail
+
+          ok, reason = validate_custom_code("import os\nos.system('whoami')", "def test_x(): assert True")
+          assert not ok and "os" in reason, f"Expected os import block, got: {(ok, reason)}"
+
+          ok, reason = validate_custom_code("def f(x): return eval(x)")
+          assert not ok and "eval" in reason, f"Expected eval call block, got: {(ok, reason)}"
+
+          ok, reason = validate_custom_code(
+              "def add(a, b): return a + b",
+              "def test_add(): assert add(1, 2) == 3",
+          )
+          assert ok, f"Safe custom code unexpectedly blocked: {reason}"
+
+          ok, reason = validate_workspace_files("demos/multi_file_checkout")
+          assert ok, f"Multi-file workspace validation failed: {reason}"
+
+          hashes = hash_test_files("demos/multi_file_checkout")
+          assert "tests/test_checkout.py" in hashes and len(hashes["tests/test_checkout.py"]) == 64
+
+          with tempfile.TemporaryDirectory() as td:
+              did = create_debug_session("usr_0123456789abcdef", thread_id="t1", scenario_id="custom", original_code="x=1", data_dir=td)
+              assert get_debug_detail("usr_0123456789abcdef", did, data_dir=td)["thread_id"] == "t1"
+              assert delete_debug_session("usr_0123456789abcdef", did, data_dir=td) is True
+
+          assert resolve_packages_for_modules(["sklearn", "yaml", "duckdb"]) == ["scikit-learn", "pyyaml", "duckdb"]
+
+          html = Path("static/index.html").read_text(encoding="utf-8")
+          assert "benchmark" not in html.lower(), "Unexpected benchmark UI in index.html"
+
+          health = server.health_check()
+          assert health["status"] == "ok" and health["max_concurrent_runs"] == 2, health
+          print("CI_VERIFY_OK")
+          EOF
+
+  cd-deploy-oracle:
+    name: Deploy to Oracle ARM64 VM
+    needs: ci-verify
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate deployment secrets
+        env:
+          OCI_HOST: ${{ secrets.OCI_HOST }}
+          OCI_SSH_KEY: ${{ secrets.OCI_SSH_KEY }}
+        run: |
+          if [ -z "$OCI_HOST" ] || [ -z "$OCI_SSH_KEY" ]; then
+            echo "ERROR: Missing required GitHub Secrets OCI_HOST or OCI_SSH_KEY." >&2
+            exit 1
+          fi
+
+      - name: Deploy over OpenSSH and verify live health
+        env:
+          OCI_HOST: ${{ secrets.OCI_HOST }}
+          OCI_USER: ${{ secrets.OCI_USER || 'ubuntu' }}
+          OCI_SSH_KEY: ${{ secrets.OCI_SSH_KEY }}
+        run: |
+          KEY_FILE="$(mktemp)"
+          trap 'rm -f "$KEY_FILE"' EXIT
+          chmod 600 "$KEY_FILE"
+          printf '%s\n' "$OCI_SSH_KEY" > "$KEY_FILE"
+
+          ssh -i "$KEY_FILE" \
+            -o StrictHostKeyChecking=accept-new \
+            -o BatchMode=yes \
+            -o ConnectTimeout=15 \
+            "${OCI_USER}@${OCI_HOST}" 'bash -s' <<'REMOTE'
+          set -euo pipefail
+
+          if [ -d "$HOME/aegis-ci" ]; then
+            APP_DIR="$HOME/aegis-ci"
+          elif [ -d "$HOME/ci-healer" ]; then
+            APP_DIR="$HOME/ci-healer"
+          else
+            echo "ERROR: Expected repository in ~/aegis-ci or ~/ci-healer." >&2
+            exit 1
+          fi
+
+          cd "$APP_DIR"
+          git pull origin main
+
+          docker compose -f docker-compose.prod.yml up -d --build
+          docker image prune -f
+
+          set -a
+          . ./.env
+          set +a
+
+          if [ -z "${AEGIS_DOMAIN:-}" ]; then
+            echo "ERROR: AEGIS_DOMAIN is not set in $APP_DIR/.env" >&2
+            exit 1
+          fi
+
+          echo "Checking https://${AEGIS_DOMAIN}/api/health..."
+          for _ in $(seq 1 12); do
+            STATUS_CODE="$(curl -sS -o /tmp/health.json -w '%{http_code}' --max-time 10 "https://${AEGIS_DOMAIN}/api/health" || true)"
+            if [ "$STATUS_CODE" = "200" ]; then
+              cat /tmp/health.json
+              echo
+              echo "DEPLOY_VERIFIED_200"
+              exit 0
+            fi
+            sleep 5
+          done
+
+          echo "ERROR: https://${AEGIS_DOMAIN}/api/health returned HTTP ${STATUS_CODE:-none}." >&2
+          docker compose -f docker-compose.prod.yml ps >&2 || true
+          exit 1
+          REMOTE
