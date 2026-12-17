@@ -1,4 +1,4 @@
-name: AegisCI Verification & Deployment
+name: AegisCI CI Verification (Render Deploy Only)
 
 on:
   push:
@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: deploy-oracle
+  group: ci-verify
   cancel-in-progress: false
 
 jobs:
@@ -75,78 +75,3 @@ jobs:
           assert health["status"] == "ok" and health["max_concurrent_runs"] == 2, health
           print("CI_VERIFY_OK")
           EOF
-
-  cd-deploy-oracle:
-    name: Deploy to Oracle ARM64 VM
-    needs: ci-verify
-    if: ${{ vars.ORACLE_DEPLOY_ENABLED == 'true' || github.event_name == 'workflow_dispatch' }}
-    runs-on: ubuntu-latest
-    steps:
-      - name: Validate deployment secrets
-        env:
-          OCI_HOST: ${{ secrets.OCI_HOST }}
-          OCI_SSH_KEY: ${{ secrets.OCI_SSH_KEY }}
-        run: |
-          if [ -z "$OCI_HOST" ] || [ -z "$OCI_SSH_KEY" ]; then
-            echo "ERROR: Missing required GitHub Secrets OCI_HOST or OCI_SSH_KEY." >&2
-            exit 1
-          fi
-
-      - name: Deploy over OpenSSH and verify live health
-        env:
-          OCI_HOST: ${{ secrets.OCI_HOST }}
-          OCI_USER: ${{ secrets.OCI_USER || 'ubuntu' }}
-          OCI_SSH_KEY: ${{ secrets.OCI_SSH_KEY }}
-        run: |
-          KEY_FILE="$(mktemp)"
-          trap 'rm -f "$KEY_FILE"' EXIT
-          chmod 600 "$KEY_FILE"
-          printf '%s\n' "$OCI_SSH_KEY" > "$KEY_FILE"
-
-          ssh -i "$KEY_FILE" \
-            -o StrictHostKeyChecking=accept-new \
-            -o BatchMode=yes \
-            -o ConnectTimeout=15 \
-            "${OCI_USER}@${OCI_HOST}" 'bash -s' <<'REMOTE'
-          set -euo pipefail
-
-          if [ -d "$HOME/aegis-ci" ]; then
-            APP_DIR="$HOME/aegis-ci"
-          elif [ -d "$HOME/ci-healer" ]; then
-            APP_DIR="$HOME/ci-healer"
-          else
-            echo "ERROR: Expected repository in ~/aegis-ci or ~/ci-healer." >&2
-            exit 1
-          fi
-
-          cd "$APP_DIR"
-          git pull origin main
-
-          docker compose -f docker-compose.prod.yml up -d --build
-          docker image prune -f
-
-          set -a
-          . ./.env
-          set +a
-
-          if [ -z "${AEGIS_DOMAIN:-}" ]; then
-            echo "ERROR: AEGIS_DOMAIN is not set in $APP_DIR/.env" >&2
-            exit 1
-          fi
-
-          echo "Checking https://${AEGIS_DOMAIN}/api/health..."
-          for _ in $(seq 1 12); do
-            STATUS_CODE="$(curl -sS -o /tmp/health.json -w '%{http_code}' --max-time 10 "https://${AEGIS_DOMAIN}/api/health" || true)"
-            if [ "$STATUS_CODE" = "200" ]; then
-              cat /tmp/health.json
-              echo
-              echo "DEPLOY_VERIFIED_200"
-              exit 0
-            fi
-            sleep 5
-          done
-
-          echo "ERROR: https://${AEGIS_DOMAIN}/api/health returned HTTP ${STATUS_CODE:-none}." >&2
-          docker compose -f docker-compose.prod.yml ps >&2 || true
-          exit 1
-          REMOTE
