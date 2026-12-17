@@ -167,6 +167,12 @@
           <button data-tab="memory" class="nav-tab px-3 py-1.5 rounded-lg text-[13px] font-medium transition cursor-pointer text-[#292A2E] hover:bg-[#F1F2F4] hover:text-[#101214]">
             Fix Memory
           </button>
+          <button data-tab="tickets" class="nav-tab px-3 py-1.5 rounded-lg text-[13px] font-medium transition cursor-pointer text-[#292A2E] hover:bg-[#F1F2F4] hover:text-[#101214]">
+            My Tickets
+          </button>
+          <button data-tab="upgrade" class="nav-tab px-3 py-1.5 rounded-lg text-[13px] font-medium transition cursor-pointer text-[#292A2E] hover:bg-[#F1F2F4] hover:text-[#101214]">
+            Self-Upgrade Intelligence
+          </button>
           <button data-tab="api" class="nav-tab px-3 py-1.5 rounded-lg text-[13px] font-medium transition cursor-pointer text-[#292A2E] hover:bg-[#F1F2F4] hover:text-[#101214]">
             API &amp; CLI
           </button>
@@ -175,6 +181,9 @@
 
       <!-- Right Status + Clean Auth Control -->
       <div class="flex items-center gap-2.5 sm:gap-3 shrink-0">
+        <button id="header-raise-ticket-btn" type="button" onclick="openTicketDrawer()" class="px-3 py-1.5 rounded-full text-xs font-semibold text-[#7F5F01] bg-[#FFF7D6] hover:bg-[#F5CD47]/40 border border-[#F5CD47] transition cursor-pointer">
+          Raise Ticket
+        </button>
         <div id="health-pill" class="hidden sm:flex items-center gap-2 px-2.5 sm:px-3 py-1 rounded-full text-xs font-medium text-[#1F845A] bg-[#DCFFF1] border border-[#BAF3DB]">
           <span id="health-dot" class="w-2 h-2 rounded-full bg-[#22A06B]"></span>
           <span id="health-text">Operational</span>
@@ -189,10 +198,12 @@
     </div>
 
     <!-- Clean Mobile Sub-Row Nav (Zero Horizontal Clipping at 390px) -->
-    <div class="flex md:hidden items-center justify-around gap-1 px-3 py-1.5 bg-[#F8F8F8] border-t border-[#EBECF0]">
+    <div class="flex md:hidden items-center justify-around gap-1 px-3 py-1.5 bg-[#F8F8F8] border-t border-[#EBECF0] overflow-x-auto">
       <button data-tab="console" class="nav-tab px-2.5 py-1 rounded-full text-xs font-semibold cursor-pointer bg-[#E9F2FF] text-[#1868DB]">Workbench</button>
       <button data-tab="history" class="nav-tab px-2.5 py-1 rounded-full text-xs font-medium cursor-pointer text-[#292A2E]">History</button>
       <button data-tab="memory" class="nav-tab px-2.5 py-1 rounded-full text-xs font-medium cursor-pointer text-[#292A2E]">Memory</button>
+      <button data-tab="tickets" class="nav-tab px-2.5 py-1 rounded-full text-xs font-medium cursor-pointer text-[#292A2E]">Tickets</button>
+      <button data-tab="upgrade" class="nav-tab px-2.5 py-1 rounded-full text-xs font-medium cursor-pointer text-[#292A2E]">Upgrade</button>
       <button data-tab="api" class="nav-tab px-2.5 py-1 rounded-full text-xs font-medium cursor-pointer text-[#292A2E]">API</button>
     </div>
   </nav>
@@ -415,27 +426,29 @@
                   </div>
                 </div>
 
-                <!-- MODE 2: ZIP ARCHIVE -->
+                <!-- MODE 2: ZIP / GITHUB REPO HEALER -->
                 <div id="panel-mode-zip" class="hidden p-4 space-y-3">
+                  <div class="text-[11px] font-mono font-semibold text-[#1868DB]">ZIP / GitHub Repo Healer · Local Archive</div>
                   <label id="zip-dropzone" class="block rounded-xl border-2 border-dashed border-[#C1C7D0] hover:border-[#1868DB] bg-white p-10 text-center cursor-pointer transition">
                     <input id="zip-file-input" type="file" accept=".zip,application/zip,application/x-zip-compressed" class="hidden" />
                     <div class="w-10 h-10 rounded-full bg-[#E9F2FF] text-[#1868DB] flex items-center justify-center mx-auto mb-3">
                       <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
                     </div>
-                    <div class="text-xs font-semibold text-[#101214]">Drop a <span class="font-mono text-[#1868DB]">.zip</span> repository here or click to browse</div>
-                    <div class="text-[11px] text-[#505258] mt-1">Up to 250 MB · Streams straight to sandbox &amp; skips .venv/node_modules/media</div>
+                    <div class="text-xs font-semibold text-[#101214]">Drop a <span class="font-mono text-[#1868DB]">.zip</span> Python repository here or click to browse</div>
+                    <div class="text-[11px] text-[#505258] mt-1">Up to 15 MB compressed (40 MB extracted) · Zip-slip &amp; AST sandbox guarded</div>
                     <div id="zip-selected-label" class="mt-3 text-[11px] font-mono text-[#1F845A] hidden"></div>
                   </label>
                 </div>
 
                 <!-- MODE 3: PUBLIC GITHUB URL -->
                 <div id="panel-mode-github" class="hidden p-4 space-y-3">
+                  <div class="text-[11px] font-mono font-semibold text-[#1868DB]">ZIP / GitHub Repo Healer · Public Repository</div>
                   <div class="space-y-1.5">
-                    <label for="github-url-input" class="text-xs font-semibold text-[#101214]">Repository URL</label>
+                    <label for="github-url-input" class="text-xs font-semibold text-[#101214]">Public GitHub Repository URL</label>
                     <input id="github-url-input" type="url" placeholder="https://github.com/owner/repo" class="w-full bg-white border border-[#8590A2] rounded-xl px-3.5 py-2.5 text-xs font-mono text-[#101214] placeholder-[#6B6E76] focus:outline-none focus:border-[#1868DB] focus:ring-2 focus:ring-[#1868DB]/20" />
                   </div>
                   <p class="text-[11px] text-[#505258] leading-relaxed">
-                    Fetches the public archive in an isolated sandbox, resolves cross-file imports, repairs broken modules sequentially, and verifies every patch with SHA-256 test guards.
+                    Downloads the public GitHub zipball safely (15 MB cap), applies AST &amp; zip-slip validation, synthesizes missing starter pytest checks if needed, and verifies patches with SHA-256 guards.
                   </p>
                 </div>
 
@@ -599,6 +612,9 @@
                       </button>
                       <button id="download-patch-btn" class="hidden px-3 py-1 rounded-full bg-[#E9F2FF] hover:bg-[#CCE0FF] text-[11px] font-mono font-semibold text-[#1868DB] border border-[#CCE0FF] transition cursor-pointer">
                         Download .patch
+                      </button>
+                      <button id="final-ticket-btn" type="button" onclick="openTicketDrawer()" class="hidden px-3 py-1 rounded-full bg-[#FFF7D6] hover:bg-[#F5CD47]/40 text-[11px] font-semibold text-[#7F5F01] border border-[#F5CD47] transition cursor-pointer">
+                        Raise Ticket
                       </button>
                       <button id="copy-thread-btn" class="px-3 py-1 rounded-full bg-white hover:bg-[#F1F2F4] text-[11px] font-mono text-[#292A2E] border border-[#DDDEE1] transition cursor-pointer">
                         Copy Thread ID
@@ -1146,6 +1162,109 @@
     </div>
   </section>
 
+  <!-- TAB 4: MY TICKETS -->
+  <section id="view-tickets" class="hidden max-w-[1320px] mx-auto px-5 py-8 space-y-5">
+    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+      <div>
+        <h1 class="font-display text-2xl font-bold text-[#101214]">My Support &amp; Diagnostic Tickets</h1>
+        <p class="text-xs text-[#505258] mt-1">
+          Tenant-scoped incident tickets with automated root-cause hints and captured trace tails.
+        </p>
+      </div>
+      <div class="flex items-center gap-2">
+        <button type="button" onclick="openTicketDrawer()" class="px-4 py-2 rounded-full bg-[#1868DB] hover:bg-[#0052CC] text-xs font-semibold text-white transition cursor-pointer">
+          + New Ticket
+        </button>
+        <button id="refresh-tickets-btn" type="button" onclick="loadUserTickets()" class="px-4 py-2 rounded-full bg-white hover:bg-[#F1F2F4] text-xs font-semibold text-[#101214] border border-[#DDDEE1] transition cursor-pointer">
+          Refresh
+        </button>
+      </div>
+    </div>
+
+    <div class="atlassian-card rounded-2xl overflow-hidden">
+      <div class="overflow-x-auto">
+        <table class="w-full text-left border-collapse">
+          <thead>
+            <tr class="border-b border-[#DDDEE1] bg-[#F8F8F8] text-[11px] font-mono uppercase tracking-wider text-[#505258]">
+              <th class="py-3.5 px-4">Ticket ID</th>
+              <th class="py-3.5 px-4">Category &amp; Stage</th>
+              <th class="py-3.5 px-4">Auto-Diagnosis</th>
+              <th class="py-3.5 px-4">Screenshot</th>
+              <th class="py-3.5 px-4">Status</th>
+              <th class="py-3.5 px-4">Actions</th>
+            </tr>
+          </thead>
+          <tbody id="tickets-table-body" class="divide-y divide-[#EBECF0] text-xs">
+            <tr><td colspan="6" class="py-10 px-4 text-center text-[#505258]">Loading your tickets...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 5: SELF-UPGRADE INTELLIGENCE -->
+  <section id="view-upgrade" class="hidden max-w-[1320px] mx-auto px-5 py-8 space-y-6">
+    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+      <div>
+        <h1 class="font-display text-2xl font-bold text-[#101214]">Self-Upgrade Intelligence</h1>
+        <p class="text-xs text-[#505258] mt-1">
+          SQLite FTS5 continuous fix pattern memory, deterministic self-healing runtime rules, and Meta-Diagnostics telemetry.
+        </p>
+      </div>
+      <button type="button" onclick="loadSelfUpgradeStatus()" class="px-4 py-2 rounded-full bg-white hover:bg-[#F1F2F4] text-xs font-semibold text-[#101214] border border-[#DDDEE1] transition cursor-pointer self-start">
+        Refresh Telemetry
+      </button>
+    </div>
+
+    <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <div class="atlassian-card rounded-2xl p-5 space-y-1">
+        <div class="text-[11px] font-mono uppercase tracking-wider text-[#505258]">Learned FTS5 Patterns</div>
+        <div id="su-total-patterns" class="font-display text-3xl font-bold text-[#1868DB]">0</div>
+      </div>
+      <div class="atlassian-card rounded-2xl p-5 space-y-1">
+        <div class="text-[11px] font-mono uppercase tracking-wider text-[#505258]">Escalation-to-Heal Recoveries</div>
+        <div id="su-recoveries" class="font-display text-3xl font-bold text-[#1F845A]">0</div>
+      </div>
+      <div class="atlassian-card rounded-2xl p-5 space-y-1">
+        <div class="text-[11px] font-mono uppercase tracking-wider text-[#505258]">Ticket-Driven Queue</div>
+        <div id="su-queue-count" class="font-display text-3xl font-bold text-[#7F5F01]">0</div>
+      </div>
+    </div>
+
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+      <div class="atlassian-card rounded-2xl p-5 space-y-3">
+        <h2 class="text-xs font-bold uppercase tracking-wider text-[#505258]">Active Self-Healing Engine Rules</h2>
+        <div id="su-rules-list" class="space-y-2.5 text-xs">Loading rules...</div>
+      </div>
+      <div class="atlassian-card rounded-2xl p-5 space-y-3">
+        <h2 class="text-xs font-bold uppercase tracking-wider text-[#505258]">Meta-Diagnostics Failure Telemetry</h2>
+        <div id="su-telemetry-list" class="space-y-2 text-xs">Loading telemetry...</div>
+      </div>
+    </div>
+
+    <div class="atlassian-card rounded-2xl overflow-hidden">
+      <div class="px-5 py-3.5 bg-[#F8F8F8] border-b border-[#DDDEE1] text-xs font-bold uppercase tracking-wider text-[#505258]">
+        Recent FTS5 Learned Patterns &amp; Ticket Upgrade Queue
+      </div>
+      <div class="overflow-x-auto">
+        <table class="w-full text-left border-collapse">
+          <thead>
+            <tr class="border-b border-[#DDDEE1] bg-white text-[11px] font-mono uppercase tracking-wider text-[#505258]">
+              <th class="py-3 px-4">ID</th>
+              <th class="py-3 px-4">Source / Type</th>
+              <th class="py-3 px-4">Signature / Pattern</th>
+              <th class="py-3 px-4">Summary</th>
+              <th class="py-3 px-4">Count / Status</th>
+            </tr>
+          </thead>
+          <tbody id="su-patterns-body" class="divide-y divide-[#EBECF0] text-xs">
+            <tr><td colspan="5" class="py-8 px-4 text-center text-[#505258]">Loading Self-Upgrade intelligence...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
   <!-- TAB 4: API & CLI -->
   <section id="view-api" class="hidden max-w-[1320px] mx-auto px-5 py-8 space-y-5">
     <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
@@ -1249,21 +1368,22 @@
       },
     };
 
+    const API_ORIGIN = window.location.origin;
     const API_EXAMPLES = [
       {
         title: "1. Heal Any Pasted Code (Tenant-Isolated)",
         method: "POST /api/runs",
-        code: `curl -X POST http://127.0.0.1:8000/api/runs \\\n  -H "Content-Type: application/json" \\\n  -H "X-Aegis-User-ID: usr_0123456789abcdef" \\\n  -d '{"scenario_id": "custom", "custom_code": "def div(a,b): return a/b"}'`,
+        code: `curl -X POST ${API_ORIGIN}/api/runs \\\n  -H "Content-Type: application/json" \\\n  -H "X-Aegis-User-ID: usr_0123456789abcdef" \\\n  -d '{"scenario_id": "custom", "custom_code": "def div(a,b): return a/b"}'`,
       },
       {
-        title: "2. Trigger via GitHub Webhook",
-        method: "POST /api/webhooks/github",
-        code: `curl -X POST http://127.0.0.1:8000/api/webhooks/github \\\n  -H "Content-Type: application/json" \\\n  -H "X-Aegis-User-ID: usr_0123456789abcdef" \\\n  -d '{"repository": {"html_url": "https://github.com/owner/repo"}}'`,
+        title: "2. Heal Public GitHub Repo or ZIP Archive",
+        method: "POST /api/runs/repo | POST /api/runs/zip",
+        code: `curl -X POST ${API_ORIGIN}/api/runs/repo \\\n  -H "Content-Type: application/json" \\\n  -d '{"repo_url": "https://github.com/owner/repo"}'\ncurl -X POST ${API_ORIGIN}/api/runs/zip -F "file=@repo.zip"`,
       },
       {
         title: "3. Stream & Query Per-User History",
         method: "GET /stream, /api/history, /api/debug/{debug_id}",
-        code: `curl -N http://127.0.0.1:8000/api/runs/<thread_id>/stream\ncurl -H "X-Aegis-User-ID: usr_0123456789abcdef" http://127.0.0.1:8000/api/history\ncurl -H "X-Aegis-User-ID: usr_0123456789abcdef" http://127.0.0.1:8000/api/debug/<debug_id>`,
+        code: `curl -N ${API_ORIGIN}/api/runs/<thread_id>/stream\ncurl -H "X-Aegis-User-ID: usr_0123456789abcdef" ${API_ORIGIN}/api/history\ncurl -H "X-Aegis-User-ID: usr_0123456789abcdef" ${API_ORIGIN}/api/debug/<debug_id>`,
       },
       {
         title: "4. CLI & Automated Evals",
@@ -1595,9 +1715,13 @@
       document.getElementById("view-console").classList.toggle("hidden", tabName !== "console");
       document.getElementById("view-history").classList.toggle("hidden", tabName !== "history");
       document.getElementById("view-memory").classList.toggle("hidden", tabName !== "memory");
+      document.getElementById("view-tickets").classList.toggle("hidden", tabName !== "tickets");
+      document.getElementById("view-upgrade").classList.toggle("hidden", tabName !== "upgrade");
       document.getElementById("view-api").classList.toggle("hidden", tabName !== "api");
       if (tabName === "memory") loadMemoryBank();
       if (tabName === "history") loadUserHistory();
+      if (tabName === "tickets") loadUserTickets();
+      if (tabName === "upgrade") loadSelfUpgradeStatus();
     }
 
     async function checkHealth() {
@@ -1860,6 +1984,7 @@
         finalBadge.textContent = snapshot.final_status || "HEALED";
         finalBadge.className = "px-3 py-0.5 rounded-full text-[11px] font-mono font-semibold border bg-[#DCFFF1] text-[#1F845A] border-[#BAF3DB]";
         finalOutput.textContent = snapshot.ci_logs || "All tests passed.";
+        document.getElementById("final-ticket-btn")?.classList.add("hidden");
         copyFixedBtn.classList.toggle("hidden", !latestFixedCode);
         downloadPatchBtn.classList.toggle("hidden", !latestDiffText);
         runBtn.disabled = false;
@@ -1871,8 +1996,11 @@
         finalTitle.className = "text-sm font-bold text-[#7F5F01]";
         finalBadge.textContent = snapshot.final_status || "ESCALATED";
         finalBadge.className = "px-3 py-0.5 rounded-full text-[11px] font-mono font-semibold border bg-[#FFF7D6] text-[#7F5F01] border-[#F5CD47]";
+        const reasonLine = snapshot.escalation_reason ? `\nReason: ${snapshot.escalation_reason}` : "";
+        const tailBlock = snapshot.escalation_tail || snapshot.ci_logs || "";
         finalOutput.textContent =
-          `Status: ${snapshot.final_status}\nRetries used: ${snapshot.retry_count}/3\n\nLatest pytest output:\n${snapshot.ci_logs || ""}`;
+          `Status: ${snapshot.final_status}${reasonLine}\nRetries used: ${snapshot.retry_count}/3\n\nLatest pytest output:\n${tailBlock}`;
+        document.getElementById("final-ticket-btn")?.classList.remove("hidden");
         copyFixedBtn.classList.add("hidden");
         downloadPatchBtn.classList.add("hidden");
         runBtn.disabled = false;
@@ -1883,7 +2011,8 @@
         finalTitle.className = "text-sm font-bold text-[#AE2E24]";
         finalBadge.textContent = "ERROR";
         finalBadge.className = "px-3 py-0.5 rounded-full text-[11px] font-mono font-semibold border bg-[#FFECEB] text-[#AE2E24] border-[#F87168]";
-        finalOutput.textContent = snapshot.error || "Unexpected execution error.";
+        finalOutput.textContent = snapshot.escalation_reason || snapshot.error || "Unexpected execution error.";
+        document.getElementById("final-ticket-btn")?.classList.remove("hidden");
         copyFixedBtn.classList.add("hidden");
         downloadPatchBtn.classList.add("hidden");
         runBtn.disabled = false;
@@ -2240,17 +2369,24 @@
     }
 
     async function executeZipUpload(file) {
+      if (file.size > 15 * 1024 * 1024) {
+        showZipStatus("ZIP upload exceeds 15 MB limit.", true);
+        return;
+      }
       const sizeText = file.size >= 1024 * 1024
         ? `${(file.size / (1024 * 1024)).toFixed(2)} MB`
         : `${Math.max(1, Math.round(file.size / 1024))} KB`;
       showZipStatus(`Uploading ${file.name} (${sizeText})...`);
       const installDeps = Boolean(document.getElementById("install-deps-toggle")?.checked);
+      const fd = new FormData();
+      fd.append("file", file);
+      fd.append("install_deps", installDeps ? "true" : "false");
       try {
         await _startRunRequest(() =>
-          fetch(`/api/runs/upload?install_deps=${installDeps ? "true" : "false"}`, {
+          fetch("/api/runs/zip", {
             method: "POST",
-            headers: apiHeaders({ "Content-Type": "application/zip" }),
-            body: file,
+            headers: apiHeaders({}),
+            body: fd,
           })
         );
       } finally {
@@ -2283,11 +2419,16 @@
         return;
       }
       if (inputMode === "github") {
-        executePayload({
-          scenario_id: "github",
-          repo_url: document.getElementById("github-url-input").value.trim(),
-          install_deps: installDeps,
-        });
+        _startRunRequest(() =>
+          fetch("/api/runs/repo", {
+            method: "POST",
+            headers: apiHeaders({ "Content-Type": "application/json" }),
+            body: JSON.stringify({
+              repo_url: document.getElementById("github-url-input").value.trim(),
+              install_deps: installDeps,
+            }),
+          })
+        );
       }
     }
 
@@ -2501,6 +2642,320 @@
     setInterval(checkHealth, 15000);
     loadScenarios();
     loadMemoryBank();
+
+    // Ticket Drawer + My Tickets + Self-Upgrade Intelligence
+    let ticketScreenshotFile = null;
+
+    function _collectRunningFiles() {
+      if (attachedFiles && attachedFiles.length) {
+        return attachedFiles.map((f) => f.path);
+      }
+      if (selectedZipFile) return [selectedZipFile.name];
+      const gh = document.getElementById("github-url-input")?.value?.trim();
+      if (inputMode === "github" && gh) return [gh];
+      const files = [];
+      if (customCodeInput?.value?.trim()) files.push("solution.py");
+      if (customTestsInput?.value?.trim()) files.push("test_solution.py");
+      if (latestTargetFile && !files.includes(latestTargetFile)) files.push(latestTargetFile);
+      return files;
+    }
+
+    function _collectTraceTail() {
+      const txt = (document.getElementById("final-output")?.textContent || "").trim();
+      const traceNodes = Array.from(document.querySelectorAll("#trace-list > div"))
+        .map((el) => el.textContent.replace(/\s+/g, " ").trim())
+        .slice(-15)
+        .join("\n");
+      const combined = [traceNodes, txt].filter(Boolean).join("\n\n");
+      return combined.split("\n").slice(-30).join("\n");
+    }
+
+    function openTicketDrawer() {
+      const modal = document.getElementById("ticket-drawer-modal");
+      if (!modal) return;
+      document.getElementById("ticket-step-1").classList.remove("hidden");
+      document.getElementById("ticket-step-2").classList.add("hidden");
+      document.getElementById("ticket-result-box").classList.add("hidden");
+      document.getElementById("ticket-ctx-thread").textContent = currentThreadId || "none";
+      document.getElementById("ticket-ctx-stage").textContent = currentStatus || "READY";
+      const files = _collectRunningFiles();
+      document.getElementById("ticket-ctx-files").textContent = files.length ? files.join(", ") : "None attached";
+      document.getElementById("ticket-ctx-trace").textContent = _collectTraceTail() || "No execution trace recorded yet.";
+      modal.classList.remove("hidden");
+    }
+
+    function closeTicketDrawer() {
+      document.getElementById("ticket-drawer-modal")?.classList.add("hidden");
+    }
+
+    function advanceTicketStep2() {
+      document.getElementById("ticket-step-1").classList.add("hidden");
+      document.getElementById("ticket-step-2").classList.remove("hidden");
+    }
+
+    function setTicketScreenshot(file) {
+      const errEl = document.getElementById("ticket-shot-error");
+      const preview = document.getElementById("ticket-shot-preview");
+      const nameEl = document.getElementById("ticket-shot-name");
+      errEl.classList.add("hidden");
+      if (!file) {
+        ticketScreenshotFile = null;
+        preview.classList.add("hidden");
+        nameEl.textContent = "Drop, browse, or press Ctrl+V to paste a screenshot (.png/.jpg/.webp, max 2 MB)";
+        return;
+      }
+      if (file.size > 2 * 1024 * 1024) {
+        errEl.textContent = "Screenshot exceeds 2 MB limit.";
+        errEl.classList.remove("hidden");
+        return;
+      }
+      ticketScreenshotFile = file;
+      nameEl.textContent = `${file.name} (${Math.max(1, Math.round(file.size / 1024))} KB)`;
+      const reader = new FileReader();
+      reader.onload = () => {
+        preview.src = reader.result;
+        preview.classList.remove("hidden");
+      };
+      reader.readAsDataURL(file);
+    }
+
+    async function submitSupportTicket() {
+      const desc = document.getElementById("ticket-description").value.trim();
+      const errEl = document.getElementById("ticket-shot-error");
+      errEl.classList.add("hidden");
+      if (!desc) {
+        errEl.textContent = "Please describe what happened.";
+        errEl.classList.remove("hidden");
+        return;
+      }
+      const submitBtn = document.getElementById("ticket-submit-btn");
+      submitBtn.disabled = true;
+      const fd = new FormData();
+      fd.append("category", document.getElementById("ticket-q-category").value);
+      fd.append("demo_worked", document.getElementById("ticket-q-demo").value);
+      fd.append("has_pytest_asserts", document.getElementById("ticket-q-pytest").value);
+      fd.append("description", desc);
+      fd.append("thread_id", currentThreadId || "");
+      fd.append("failed_stage", currentStatus || "");
+      fd.append("running_files_json", JSON.stringify(_collectRunningFiles()));
+      fd.append("trace_tail", _collectTraceTail());
+      if (ticketScreenshotFile) fd.append("screenshot", ticketScreenshotFile);
+
+      try {
+        const res = await fetch("/api/tickets", {
+          method: "POST",
+          headers: apiHeaders({}),
+          body: fd,
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || `Ticket failed (${res.status})`);
+        const box = document.getElementById("ticket-result-box");
+        box.innerHTML = `<div class="font-semibold text-[#1F845A]">Submitted ${escapeHtml(data.ticket_id)} (${escapeHtml(data.status)})</div><div class="text-xs text-[#292A2E] mt-1">${escapeHtml(data.auto_diagnosis || "")}</div>`;
+        box.classList.remove("hidden");
+        document.getElementById("ticket-description").value = "";
+        setTicketScreenshot(null);
+        loadUserTickets();
+      } catch (err) {
+        errEl.textContent = err.message;
+        errEl.classList.remove("hidden");
+      } finally {
+        submitBtn.disabled = false;
+      }
+    }
+
+    async function loadUserTickets() {
+      const tbody = document.getElementById("tickets-table-body");
+      if (!tbody) return;
+      try {
+        const res = await fetch("/api/tickets", { headers: apiHeaders({}) });
+        const data = await res.json();
+        const items = data.tickets || [];
+        if (!items.length) {
+          tbody.innerHTML = '<tr><td colspan="6" class="py-10 px-4 text-center text-[#505258]">No tickets submitted yet. Click Raise Ticket anytime to report an issue or capture escalation traces.</td></tr>';
+          return;
+        }
+        tbody.innerHTML = items.map((t) => {
+          const badgeCls = t.status === "RESOLVED"
+            ? "bg-[#DCFFF1] text-[#1F845A] border-[#BAF3DB]"
+            : t.status === "AUTO-TRIAGED"
+              ? "bg-[#E9F2FF] text-[#1868DB] border-[#CCE0FF]"
+              : "bg-[#FFF7D6] text-[#7F5F01] border-[#F5CD47]";
+          const shotHtml = t.has_screenshot
+            ? `<a href="${escapeHtml(t.screenshot_url)}" target="_blank" rel="noopener noreferrer"><img src="${escapeHtml(t.screenshot_url)}" alt="Ticket screenshot" class="w-16 h-10 object-cover rounded border border-[#DDDEE1]" /></a>`
+            : '<span class="text-[#505258]">None</span>';
+          const actionBtn = t.status !== "RESOLVED"
+            ? `<button type="button" onclick="resolveSupportTicket('${escapeHtml(t.ticket_id)}')" class="px-2.5 py-1 rounded-full bg-[#DCFFF1] hover:bg-[#BAF3DB] text-[11px] font-semibold text-[#1F845A] border border-[#BAF3DB] cursor-pointer">Resolve</button>`
+            : '<span class="text-[11px] text-[#505258]">Closed</span>';
+          return `<tr class="hover:bg-[#F8F8F8]"><td class="py-3 px-4 font-mono font-semibold text-[#101214]">${escapeHtml(t.ticket_id)}</td><td class="py-3 px-4"><div class="font-semibold text-[#101214]">${escapeHtml(t.category)}</div><div class="text-[11px] font-mono text-[#505258]">${escapeHtml(t.failed_stage || "console")}</div></td><td class="py-3 px-4 max-w-md text-[#292A2E]">${escapeHtml(t.auto_diagnosis || t.description)}</td><td class="py-3 px-4">${shotHtml}</td><td class="py-3 px-4"><span class="px-2.5 py-0.5 rounded-full text-[11px] font-mono font-semibold border ${badgeCls}">${escapeHtml(t.status)}</span></td><td class="py-3 px-4">${actionBtn}</td></tr>`;
+        }).join("");
+      } catch (err) {
+        tbody.innerHTML = `<tr><td colspan="6" class="py-8 px-4 text-center text-[#AE2E24]">Failed to load tickets: ${escapeHtml(err.message)}</td></tr>`;
+      }
+    }
+
+    async function resolveSupportTicket(ticketId) {
+      await fetch(`/api/tickets/${encodeURIComponent(ticketId)}/resolve`, {
+        method: "POST",
+        headers: apiHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({ resolution_note: "Resolved via AegisCI workspace." }),
+      });
+      loadUserTickets();
+      loadSelfUpgradeStatus();
+    }
+
+    async function loadSelfUpgradeStatus() {
+      try {
+        const res = await fetch("/api/self-upgrade/status", { headers: apiHeaders({}) });
+        const data = await res.json();
+        document.getElementById("su-total-patterns").textContent = data.total_learned_patterns ?? 0;
+        document.getElementById("su-recoveries").textContent = data.escalation_to_heal_recoveries ?? 0;
+        document.getElementById("su-queue-count").textContent = (data.ticket_upgrade_queue || []).length;
+
+        const rulesEl = document.getElementById("su-rules-list");
+        rulesEl.innerHTML = (data.active_rules || []).map((r) => `
+          <div class="p-3 rounded-xl bg-[#F8F8F8] border border-[#DDDEE1] flex items-start justify-between gap-3">
+            <div>
+              <div class="font-semibold text-[#101214]">${escapeHtml(r.title)}</div>
+              <div class="text-[11px] text-[#505258] mt-0.5">${escapeHtml(r.description)}</div>
+            </div>
+            <span class="px-2 py-0.5 rounded-full bg-[#E9F2FF] text-[#1868DB] font-mono text-[11px] font-semibold shrink-0">${r.trigger_count} hits</span>
+          </div>
+        `).join("") || '<div class="text-[#505258]">No active rules.</div>';
+
+        const telEl = document.getElementById("su-telemetry-list");
+        telEl.innerHTML = (data.failure_telemetry || []).map((t) => `
+          <div class="p-2.5 rounded-xl bg-[#F8F8F8] border border-[#DDDEE1] flex items-center justify-between font-mono">
+            <span class="font-semibold text-[#101214]">${escapeHtml(t.category)}</span>
+            <span class="text-[#505258]">Failures: <strong class="text-[#AE2E24]">${t.failure_count}</strong> · Recovered: <strong class="text-[#1F845A]">${t.recovered_count}</strong></span>
+          </div>
+        `).join("") || '<div class="text-[#505258]">No failure telemetry recorded yet.</div>';
+
+        const patBody = document.getElementById("su-patterns-body");
+        const patRows = (data.recent_patterns || []).map((p) => `
+          <tr>
+            <td class="py-2.5 px-4 font-mono font-semibold text-[#1868DB]">${escapeHtml(p.pattern_id)}</td>
+            <td class="py-2.5 px-4 font-mono">${escapeHtml(p.source_type)}</td>
+            <td class="py-2.5 px-4 font-mono">${escapeHtml(p.error_signature)}</td>
+            <td class="py-2.5 px-4">${escapeHtml(p.root_cause)}</td>
+            <td class="py-2.5 px-4 font-mono text-[#1F845A]">${p.approved_count}x</td>
+          </tr>
+        `);
+        const queueRows = (data.ticket_upgrade_queue || []).map((q) => `
+          <tr class="bg-[#FFFDF5]">
+            <td class="py-2.5 px-4 font-mono font-semibold text-[#7F5F01]">${escapeHtml(q.ticket_id)}</td>
+            <td class="py-2.5 px-4 font-mono">${escapeHtml(q.pattern_category)}</td>
+            <td class="py-2.5 px-4 font-mono">${escapeHtml(q.category)}</td>
+            <td class="py-2.5 px-4">${escapeHtml(q.summary)}</td>
+            <td class="py-2.5 px-4 font-mono">${escapeHtml(q.status)}</td>
+          </tr>
+        `);
+        const combined = [...patRows, ...queueRows];
+        patBody.innerHTML = combined.length
+          ? combined.join("")
+          : '<tr><td colspan="5" class="py-8 px-4 text-center text-[#505258]">Approve verified patches or submit tickets to grow FTS5 self-upgrade memory.</td></tr>';
+      } catch (err) {
+        console.error(err);
+      }
+    }
+
+    document.addEventListener("paste", (e) => {
+      const modal = document.getElementById("ticket-drawer-modal");
+      if (!modal || modal.classList.contains("hidden")) return;
+      const items = e.clipboardData?.items || [];
+      for (const item of items) {
+        if (item.type && item.type.startsWith("image/")) {
+          const blob = item.getAsFile();
+          if (blob) {
+            const ext = item.type.includes("jpeg") ? ".jpg" : item.type.includes("webp") ? ".webp" : ".png";
+            setTicketScreenshot(new File([blob], `clipboard${ext}`, { type: item.type }));
+          }
+          break;
+        }
+      }
+    });
   </script>
+
+  <!-- GUIDED 2-STEP TICKET DRAWER MODAL -->
+  <div id="ticket-drawer-modal" class="hidden fixed inset-0 z-50 bg-black/45 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl border border-[#DDDEE1] shadow-2xl w-full max-w-xl max-h-[90vh] overflow-y-auto p-6 space-y-4">
+      <div class="flex items-center justify-between border-b border-[#EBECF0] pb-3">
+        <div>
+          <h2 class="font-display text-lg font-bold text-[#101214]">Raise Support &amp; Diagnostic Ticket</h2>
+          <p class="text-[11px] text-[#505258]">Captures active context automatically and routes failure signatures to Self-Upgrade triage.</p>
+        </div>
+        <button type="button" onclick="closeTicketDrawer()" class="px-2.5 py-1 rounded-lg text-xs font-semibold text-[#505258] hover:bg-[#F1F2F4] cursor-pointer">✕</button>
+      </div>
+
+      <!-- STEP 1: PRE-TICKET TRIAGE -->
+      <div id="ticket-step-1" class="space-y-3">
+        <div class="text-xs font-bold uppercase tracking-wider text-[#1868DB]">Step 1 of 2 · Pre-Ticket Triage Questions</div>
+        <div class="space-y-1">
+          <label class="text-xs font-semibold text-[#101214]">1. Issue Type</label>
+          <select id="ticket-q-category" class="w-full bg-white border border-[#8590A2] rounded-xl px-3 py-2 text-xs">
+            <option>Triage Escalated</option>
+            <option>Healed Solution Failed to Load</option>
+            <option>Feature Inaccessible</option>
+            <option>ZIP/Repo Upload Error</option>
+            <option>Other</option>
+          </select>
+        </div>
+        <div class="space-y-1">
+          <label class="text-xs font-semibold text-[#101214]">2. Did a built-in demo run work just before this?</label>
+          <select id="ticket-q-demo" class="w-full bg-white border border-[#8590A2] rounded-xl px-3 py-2 text-xs">
+            <option>Yes</option>
+            <option>No</option>
+            <option>Haven't tried</option>
+          </select>
+        </div>
+        <div class="space-y-1">
+          <label class="text-xs font-semibold text-[#101214]">3. If code/ZIP/Repo issue: Does your upload contain <code class="font-mono">def test_...</code> assertions?</label>
+          <select id="ticket-q-pytest" class="w-full bg-white border border-[#8590A2] rounded-xl px-3 py-2 text-xs">
+            <option>Yes</option>
+            <option>No — auto-generate tests</option>
+          </select>
+        </div>
+        <div class="pt-2 flex justify-end gap-2">
+          <button type="button" onclick="closeTicketDrawer()" class="px-4 py-2 rounded-full bg-white border border-[#DDDEE1] text-xs font-semibold cursor-pointer">Cancel</button>
+          <button type="button" onclick="advanceTicketStep2()" class="px-5 py-2 rounded-full bg-[#1868DB] hover:bg-[#0052CC] text-white text-xs font-semibold cursor-pointer">Continue to Step 2 →</button>
+        </div>
+      </div>
+
+      <!-- STEP 2: AUTO-CAPTURED CONTEXT + SCREENSHOT -->
+      <div id="ticket-step-2" class="hidden space-y-3">
+        <div class="text-xs font-bold uppercase tracking-wider text-[#1868DB]">Step 2 of 2 · Context, Screenshot &amp; Description</div>
+        <div class="rounded-xl bg-[#F8F8F8] border border-[#DDDEE1] p-3 text-[11px] font-mono space-y-1">
+          <div>Thread ID: <span id="ticket-ctx-thread" class="text-[#101214] font-semibold"></span> · Stage: <span id="ticket-ctx-stage" class="text-[#1868DB]"></span></div>
+          <div>Files: <span id="ticket-ctx-files" class="text-[#292A2E]"></span></div>
+          <details class="pt-1">
+            <summary class="cursor-pointer text-[#1868DB] font-semibold">Preview Last 30 Lines of Trace</summary>
+            <pre id="ticket-ctx-trace" class="mt-2 p-2 rounded bg-[#101214] text-slate-200 overflow-x-auto max-h-36 whitespace-pre-wrap"></pre>
+          </details>
+        </div>
+
+        <div class="space-y-1">
+          <label class="text-xs font-semibold text-[#101214]">What went wrong?</label>
+          <textarea id="ticket-description" rows="3" placeholder="Describe the error, unexpected output, or repository structure..." class="w-full bg-white border border-[#8590A2] rounded-xl p-3 text-xs"></textarea>
+        </div>
+
+        <div id="ticket-shot-dropzone" class="rounded-xl border-2 border-dashed border-[#C1C7D0] hover:border-[#1868DB] p-4 text-center space-y-2"
+             ondragover="event.preventDefault()"
+             ondrop="event.preventDefault(); if (event.dataTransfer?.files?.[0]) setTicketScreenshot(event.dataTransfer.files[0]);">
+          <input id="ticket-shot-input" type="file" accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp" class="hidden" onchange="if (this.files?.[0]) setTicketScreenshot(this.files[0]);" />
+          <label for="ticket-shot-input" id="ticket-shot-name" class="text-xs text-[#505258] cursor-pointer block">
+            Drop, browse, or press Ctrl+V to paste a screenshot (.png/.jpg/.webp, max 2 MB)
+          </label>
+          <img id="ticket-shot-preview" alt="Preview" class="hidden max-h-32 mx-auto rounded border border-[#DDDEE1]" />
+          <div id="ticket-shot-error" class="hidden text-[11px] font-semibold text-[#AE2E24]"></div>
+        </div>
+
+        <div id="ticket-result-box" class="hidden rounded-xl bg-[#F8FDFB] border border-[#BAF3DB] p-3 text-xs"></div>
+
+        <div class="pt-2 flex justify-between gap-2">
+          <button type="button" onclick="document.getElementById('ticket-step-2').classList.add('hidden'); document.getElementById('ticket-step-1').classList.remove('hidden');" class="px-4 py-2 rounded-full bg-white border border-[#DDDEE1] text-xs font-semibold cursor-pointer">← Back</button>
+          <button id="ticket-submit-btn" type="button" onclick="submitSupportTicket()" class="px-5 py-2 rounded-full bg-[#1F845A] hover:bg-[#216E4E] text-white text-xs font-semibold cursor-pointer">Submit Ticket</button>
+        </div>
+      </div>
+    </div>
+  </div>
 </body>
 </html>
