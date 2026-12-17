@@ -6,7 +6,10 @@ import sqlite3
 import threading
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
+from pathlib import Path
 from typing import Any, get_type_hints
+
+from agent.storage import resolve_storage_path
 
 END = "__end__"
 
@@ -29,9 +32,12 @@ class Command:
 class SqliteCheckpointer:
     """Lightweight SQLite checkpointer storing workflow state by thread_id."""
 
-    def __init__(self, db_path: str = "checkpoints.db") -> None:
-        self.db_path = db_path
-        self.conn = sqlite3.connect(db_path, check_same_thread=False)
+    def __init__(self, db_path: str | None = None) -> None:
+        resolved = str(db_path) if db_path is not None else resolve_storage_path("AEGIS_CHECKPOINTS_DB", "checkpoints.db")
+        self.db_path = resolved
+        if resolved != ":memory:":
+            Path(resolved).parent.mkdir(parents=True, exist_ok=True)
+        self.conn = sqlite3.connect(resolved, check_same_thread=False)
         self._lock = threading.Lock()
         self._ensure_schema()
 

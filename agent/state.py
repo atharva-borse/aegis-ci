@@ -37,5 +37,7 @@ class AgentState(TypedDict):
     retry_count: int
     approved: bool | None
     final_status: str
+    escalation_reason: str
+    escalation_tail: str
     started_at: float
     trace_events: Annotated[list[dict[str, Any]], operator.add]

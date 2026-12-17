@@ -5,6 +5,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from agent.storage import get_data_dir
+
 _BENCH_LOCK = threading.Lock()
 
 # 36 widely used public Python GitHub repositories spanning web, async, CLI, testing, parsing, and utilities.
@@ -49,7 +51,7 @@ POPULAR_GITHUB_REPOS: list[dict[str, str]] = [
 
 
 def _benchmark_file() -> Path:
-    base = Path(os.getenv("AEGIS_DATA_DIR", "data")).resolve()
+    base = get_data_dir()
     return base / "github_benchmarks.json"
 
 

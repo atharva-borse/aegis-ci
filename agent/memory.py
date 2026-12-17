@@ -4,11 +4,19 @@ import sqlite3
 from pathlib import Path
 from typing import Any
 
-DEFAULT_MEMORY_DB = os.getenv("FIX_MEMORY_DB", "fix_memory.db")
+from agent.storage import resolve_storage_path
+
+DEFAULT_MEMORY_DB = resolve_storage_path("FIX_MEMORY_DB", "fix_memory.db")
 
 
 def _connect(db_path: str | Path | None = None) -> sqlite3.Connection:
-    resolved = str(db_path or os.getenv("FIX_MEMORY_DB", DEFAULT_MEMORY_DB))
+    resolved = (
+        str(db_path)
+        if db_path is not None
+        else resolve_storage_path("FIX_MEMORY_DB", "fix_memory.db")
+    )
+    if resolved != ":memory:":
+        Path(resolved).parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(resolved, check_same_thread=False)
     conn.execute(
         """

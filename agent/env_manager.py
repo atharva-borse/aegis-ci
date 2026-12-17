@@ -13,6 +13,8 @@ import time
 import tomllib
 from pathlib import Path
 
+from agent.storage import get_data_dir
+
 MAX_CACHED_ENVS = 8
 PIP_INSTALL_TIMEOUT_S = 300
 
@@ -85,7 +87,7 @@ def _sanitized_env() -> dict[str, str]:
 
 
 def _env_cache_root() -> Path:
-    base = Path(os.getenv("AEGIS_DATA_DIR", "data")).resolve()
+    base = get_data_dir()
     root = (base / "env_cache").resolve()
     if not root.is_relative_to(base):
         raise ValueError("Invalid AEGIS_DATA_DIR configuration.")

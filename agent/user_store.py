@@ -10,6 +10,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from agent.storage import get_data_dir
+
 USER_ID_RE = re.compile(r"^usr_[a-f0-9]{16}$")
 DEBUG_ID_RE = re.compile(r"^dbg_[a-f0-9]{12}$")
 RESEARCH_ID_RE = re.compile(r"^res_[a-f0-9]{12}$")
@@ -22,7 +24,7 @@ def _utc_now() -> str:
 
 
 def _users_dir(data_dir: str | Path | None = None) -> Path:
-    base = Path(data_dir or os.getenv("AEGIS_DATA_DIR", "data")).resolve()
+    base = get_data_dir(data_dir)
     users = (base / "users").resolve()
     if not users.is_relative_to(base):
         raise ValueError("Invalid AEGIS_DATA_DIR configuration.")
@@ -409,7 +411,7 @@ def clear_user_history(
 
 
 def _connect_accounts(data_dir: str | Path | None = None) -> sqlite3.Connection:
-    base = Path(data_dir or os.getenv("AEGIS_DATA_DIR", "data")).resolve()
+    base = get_data_dir(data_dir)
     base.mkdir(parents=True, exist_ok=True)
     db_path = (base / "auth_accounts.db").resolve()
     conn = sqlite3.connect(str(db_path), check_same_thread=False)

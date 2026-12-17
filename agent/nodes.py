@@ -52,6 +52,13 @@ from agent.user_store import (
     recall_user_fixes,
     save_deep_research,
 )
+from agent.self_upgrade import (
+    classify_and_record_failure,
+    record_escalation_recovery,
+    record_rule_hit,
+    search_learned_patterns,
+    upsert_learned_pattern,
+)
 
 MODEL_NAME = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
 FALLBACK_MODELS = [
@@ -150,6 +157,31 @@ def _matching_subsuite_tests(repo_dir: Path, target_rel: str) -> list[str]:
     ]
 
 
+def _resolve_local_module_paths(search_root: Path, output: str) -> list[Path]:
+    """Locate nested local Python module directories for Import Alias Shim resolution."""
+    if (search_root / "server.py").is_file() and (search_root / "agent" / "nodes.py").is_file():
+        return []
+    missing = re.findall(r"No module named ['\"]([^'\"]+)['\"]", output or "")
+    if not missing:
+        return []
+    all_files = list_repo_files(search_root)
+    paths: list[Path] = []
+    for mod_name in missing:
+        top_pkg = mod_name.split(".", 1)[0]
+        if not top_pkg or top_pkg in sys.stdlib_module_names:
+            continue
+        for rel in all_files:
+            p = Path(rel)
+            cand_parent: Path | None = None
+            if p.stem == top_pkg and p.suffix == ".py":
+                cand_parent = (search_root / rel).parent.resolve()
+            elif p.name == "__init__.py" and p.parent.name == top_pkg:
+                cand_parent = (search_root / rel).parent.parent.resolve()
+            if cand_parent and cand_parent not in paths:
+                paths.append(cand_parent)
+    return paths
+
+
 def _run_pytest_once_in_dir(
     run_cwd: Path,
     extra_py_paths: list[Path],
@@ -175,8 +207,14 @@ def _run_pytest_once_in_dir(
         py_parts.append(existing_pp)
     run_env["PYTHONPATH"] = os.pathsep.join(py_parts)
 
-    def _invoke(disable_plugins: bool, override_warnings: bool = False) -> subprocess.CompletedProcess[str]:
+    def _invoke(
+        disable_plugins: bool,
+        override_warnings: bool = False,
+        py_override: str | None = None,
+    ) -> subprocess.CompletedProcess[str]:
         env_copy = dict(run_env)
+        if py_override:
+            env_copy["PYTHONPATH"] = py_override
         if disable_plugins:
             env_copy["PYTEST_DISABLE_PLUGIN_AUTOLOAD"] = "1"
         run_cmd = list(cmd)
@@ -208,6 +246,17 @@ def _run_pytest_once_in_dir(
         if result.returncode != 0 and "Failed to import filter module" in output:
             result = _invoke(disable_plugins=False, override_warnings=True)
             output = (result.stdout + "\n" + result.stderr).strip()
+        if result.returncode != 0 and "No module named" in output:
+            shim_root = next((p for p in reversed(extra_py_paths) if p.is_dir()), run_cwd)
+            shim_dirs = [
+                p for p in _resolve_local_module_paths(shim_root, output)
+                if str(p) not in py_parts
+            ]
+            if shim_dirs:
+                shim_pp = os.pathsep.join([*(str(p) for p in shim_dirs), *py_parts])
+                record_rule_hit("IMPORT_ALIAS_SHIM")
+                result = _invoke(disable_plugins=True, py_override=shim_pp)
+                output = (result.stdout + "\n" + result.stderr).strip()
     except subprocess.TimeoutExpired:
         limit_s = 90 if python_executable else 45
         return (
@@ -1202,6 +1251,7 @@ def triage_node(state: AgentState) -> dict[str, Any]:
     did_hunt = False
     is_syntax_fast = False
     if state.get("auto_hunt") or not test_hashes:
+        record_rule_hit("AUTO_TEST_SYNTHESIZER")
         did_hunt = True
         target_file, test_file, bug_desc, is_syntax_fast = _auto_hunt_generate_tests(repo_dir, state)
         test_hashes = hash_test_files(repo_dir)
@@ -1214,6 +1264,24 @@ def triage_node(state: AgentState) -> dict[str, Any]:
         maxfail=5,
         python_executable=py_exe or None,
     )
+
+    if not passed and (
+        "no tests ran" in output.lower() or "collected 0 items" in output.lower()
+    ):
+        record_rule_hit("AUTO_TEST_SYNTHESIZER")
+        did_hunt = True
+        target_file, test_file, bug_desc, is_syntax_fast = _auto_hunt_generate_tests(
+            repo_dir, state
+        )
+        test_hashes = hash_test_files(repo_dir)
+        hunt_note = f"Auto-Test Synthesizer ({bug_desc}) -> generated {test_file} | "
+        targets = [test_file] if test_file else None
+        passed, output = _run_pytest(
+            repo_dir,
+            test_targets=targets,
+            maxfail=5,
+            python_executable=py_exe or None,
+        )
 
     if not passed and can_install_deps:
         missing_mods = _collect_missing_external_modules(repo_dir, output, test_hashes)
@@ -1308,6 +1376,8 @@ def triage_node(state: AgentState) -> dict[str, Any]:
                 "ci_logs": output,
                 "triage_report": report.model_dump(),
                 "test_status": "UNFIXABLE_ENV",
+                "escalation_reason": summary,
+                "escalation_tail": "\n".join(output.splitlines()[-30:]),
                 "trace_events": [_make_trace("triage", "UNFIXABLE_ENV", start, summary)],
             }
         passed, runnable_output = _run_pytest(
@@ -1346,6 +1416,8 @@ def triage_node(state: AgentState) -> dict[str, Any]:
                 "ci_logs": output,
                 "triage_report": report.model_dump(),
                 "test_status": "UNFIXABLE_ENV",
+                "escalation_reason": summary,
+                "escalation_tail": "\n".join(output.splitlines()[-30:]),
                 "trace_events": [_make_trace("triage", "UNFIXABLE_ENV", start, summary)],
             }
 
@@ -1541,9 +1613,12 @@ def researcher_node(state: AgentState) -> dict[str, Any]:
                 global_patterns = recall_similar_fixes(
                     error_type=error_type, query_text=query_text, limit=3
                 )
-                recalled_patterns = user_patterns + [
-                    {**item, "source": "global_memory"} for item in global_patterns
-                ]
+                fts_patterns = search_learned_patterns(query_text, limit=3)
+                recalled_patterns = (
+                    user_patterns
+                    + fts_patterns
+                    + [{**item, "source": "global_memory"} for item in global_patterns]
+                )
                 recalled_blob = "\n".join(
                     f"- ({p.get('source', 'memory')}) {p.get('error_type')}: {p.get('root_cause')} -> {p.get('fix_pattern')}"
                     for p in recalled_patterns[:6]
@@ -1608,9 +1683,12 @@ CRITICAL RULES:
         global_patterns = recall_similar_fixes(
             error_type=error_type, query_text=query_text, limit=3
         )
-        recalled_patterns = user_patterns + [
-            {**item, "source": "global_memory"} for item in global_patterns
-        ]
+        fts_patterns = search_learned_patterns(query_text, limit=3)
+        recalled_patterns = (
+            user_patterns
+            + fts_patterns
+            + [{**item, "source": "global_memory"} for item in global_patterns]
+        )
 
         recalled_blob = "\n".join(
             f"- ({p.get('source', 'memory')}) {p.get('error_type')}: {p.get('root_cause')} -> {p.get('fix_pattern')}"
@@ -1689,9 +1767,12 @@ def patcher_node(state: AgentState) -> dict[str, Any]:
     error_type = triage.get("error_type", "TestFailure")
     query_text = f"{state['target_file']} {triage.get('error_summary', '')} {state.get('ci_logs', '')}"
     existing_hits = list(state.get("memory_hits") or [])
-    memory_hits = existing_hits or recall_similar_fixes(
-        error_type=error_type, query_text=query_text, limit=3
-    )
+    if existing_hits:
+        memory_hits = existing_hits
+    else:
+        fts_hits = search_learned_patterns(query_text, limit=3)
+        sim_hits = recall_similar_fixes(error_type=error_type, query_text=query_text, limit=3)
+        memory_hits = (fts_hits + sim_hits)[:6]
 
     memory_section = ""
     if memory_hits:
@@ -2347,6 +2428,7 @@ Strict rules:
         for err in ("ZeroDivisionError", "IndexError", "KeyError", "AttributeError", "TypeError")
     )
     if retry_count >= 1 and not has_runtime_crash:
+        record_rule_hit("CRITIC_CALIBRATION")
         score, breakdown, reason = _compute_genuine_confidence(
             test_integrity_verified=True,
             ast_valid=True,
@@ -2530,12 +2612,36 @@ def finalize_node(state: AgentState) -> dict[str, Any]:
 
     if passed:
         triage = state.get("triage_report") or {}
-        save_learned_fix(
-            error_type=triage.get("error_type", "TestFailure"),
-            root_cause=triage.get("error_summary", "Test failure"),
-            fix_pattern=(patch or {}).get("explanation", ""),
-            target_file=", ".join(sorted(staged_patches)) if len(staged_patches) > 1 else target_rel,
+        err_type = triage.get("error_type", "TestFailure")
+        root_cause = triage.get("error_summary", "Test failure")
+        expl = (patch or {}).get("explanation", "")
+        target_summary = (
+            ", ".join(sorted(staged_patches)) if len(staged_patches) > 1 else target_rel
         )
+        save_learned_fix(
+            error_type=err_type,
+            root_cause=root_cause,
+            fix_pattern=expl,
+            target_file=target_summary,
+        )
+        ast_syms = (state.get("research_report") or {}).get("ast_symbols") or {}
+        ast_pat = ", ".join((ast_syms.get("functions") or ast_syms.get("classes") or [target_summary])[:6])
+        source_kind = (
+            "auto_synthesized"
+            if state.get("auto_hunt")
+            else ("repo_or_zip" if not _is_project_root(repo_dir) else "demo_or_custom")
+        )
+        upsert_learned_pattern(
+            source_type=source_kind,
+            error_signature=err_type,
+            ast_pattern=ast_pat or target_summary,
+            root_cause=root_cause or expl or "Test failure",
+            verified_diff=state.get("diff_text", "") or expl,
+        )
+        if state.get("retry_count", 0) > 0:
+            record_escalation_recovery(
+                f"{err_type} {root_cause} {(state.get('ci_logs') or '')[:500]}"
+            )
 
     scope_label = ", ".join(targets) if targets else "pytest"
     patched_label = (
@@ -2588,7 +2694,13 @@ def escalate_node(state: AgentState) -> dict[str, Any]:
         final_status = "ESCALATED_MAX_RETRIES"
         summary = f"Escalated: failed after {state.get('retry_count', 0)} retries"
 
+    tail_lines = (state.get("ci_logs") or "").strip().splitlines()[-30:]
+    escalation_tail = "\n".join(tail_lines)
+    classify_and_record_failure(f"{final_status}\n{summary}\n{escalation_tail}")
+
     return {
         "final_status": final_status,
+        "escalation_reason": summary,
+        "escalation_tail": escalation_tail,
         "trace_events": [_make_trace("escalate", "ESCALATED", start, summary)],
     }

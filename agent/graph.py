@@ -14,8 +14,9 @@ from agent.nodes import (
     verifier_node,
 )
 from agent.state import AgentState
+from agent.storage import resolve_storage_path
 
-DEFAULT_DB_PATH = "checkpoints.db"
+DEFAULT_DB_PATH = resolve_storage_path("AEGIS_CHECKPOINTS_DB", "checkpoints.db")
 MAX_RETRIES = 3
 MAX_HEAL_BUDGET_SECONDS = 180.0
 
@@ -110,8 +111,9 @@ def build_graph(checkpointer: SqliteCheckpointer | None = None) -> CompiledGraph
 
 @contextmanager
 def open_compiled_graph(
-    db_path: str = DEFAULT_DB_PATH,
+    db_path: str | None = None,
 ) -> Generator[CompiledGraph, None, None]:
     """Open SqliteCheckpointer and yield a compiled graph bound to checkpoints.db."""
-    with SqliteCheckpointer.from_conn_string(db_path) as checkpointer:
+    resolved = str(db_path) if db_path is not None else resolve_storage_path("AEGIS_CHECKPOINTS_DB", "checkpoints.db")
+    with SqliteCheckpointer.from_conn_string(resolved) as checkpointer:
         yield build_graph(checkpointer=checkpointer)
