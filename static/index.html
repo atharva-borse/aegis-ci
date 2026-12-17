@@ -442,7 +442,13 @@
 
                 <!-- MODE 3: PUBLIC GITHUB URL -->
                 <div id="panel-mode-github" class="hidden p-4 space-y-3">
-                  <div class="text-[11px] font-mono font-semibold text-[#1868DB]">ZIP / GitHub Repo Healer · Public Repository</div>
+                  <div class="text-[11px] font-mono font-semibold text-[#1868DB]">ZIP / GitHub Repo Healer · 120 Hackathon Catalog</div>
+                  <div class="space-y-1">
+                    <label for="catalog-repo-select" class="text-[11px] font-semibold text-[#505258]">Quick Pick from 120 Tested-Size Python Repos</label>
+                    <select id="catalog-repo-select" class="w-full bg-[#F8F8F8] border border-[#DDDEE1] rounded-xl px-3 py-2 text-xs text-[#101214] focus:outline-none focus:border-[#1868DB] cursor-pointer">
+                      <option value="">Loading 120 hackathon repositories...</option>
+                    </select>
+                  </div>
                   <div class="space-y-1.5">
                     <label for="github-url-input" class="text-xs font-semibold text-[#101214]">Public GitHub Repository URL</label>
                     <input id="github-url-input" type="url" placeholder="https://github.com/owner/repo" class="w-full bg-white border border-[#8590A2] rounded-xl px-3.5 py-2.5 text-xs font-mono text-[#101214] placeholder-[#6B6E76] focus:outline-none focus:border-[#1868DB] focus:ring-2 focus:ring-[#1868DB]/20" />
@@ -602,9 +608,10 @@
                 <!-- Final Result Card -->
                 <section id="final-panel" class="hidden rounded-2xl p-5 space-y-3 border">
                   <div class="flex items-center justify-between flex-wrap gap-2">
-                    <div class="flex items-center gap-2.5">
+                    <div class="flex items-center gap-2.5 flex-wrap">
                       <h2 id="final-title" class="text-sm font-bold">Verification Result</h2>
                       <span id="final-badge" class="px-3 py-0.5 rounded-full text-[11px] font-mono font-semibold border"></span>
+                      <span id="final-score-pill" class="hidden px-3 py-0.5 rounded-full text-[11px] font-mono font-bold bg-[#E9F2FF] text-[#1868DB] border border-[#CCE0FF]"></span>
                     </div>
                     <div class="flex flex-wrap items-center gap-2">
                       <button id="copy-fixed-btn" class="hidden px-3 py-1 rounded-full bg-[#DCFFF1] hover:bg-[#BAF3DB] text-[11px] font-mono font-semibold text-[#1F845A] border border-[#BAF3DB] transition cursor-pointer">
@@ -620,6 +627,15 @@
                         Copy Thread ID
                       </button>
                     </div>
+                  </div>
+                  <div id="final-score-card" class="hidden rounded-xl bg-white border border-[#DDDEE1] p-3.5 space-y-2 text-xs">
+                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                      <div class="bg-[#F8F8F8] rounded-lg p-2"><div class="text-[10px] text-[#505258]">Test Integrity</div><div id="final-sc-integrity" class="font-mono font-bold text-[#1F845A]"></div></div>
+                      <div class="bg-[#F8F8F8] rounded-lg p-2"><div class="text-[10px] text-[#505258]">Edge-Case Stress</div><div id="final-sc-adv" class="font-mono font-bold text-[#1868DB]"></div></div>
+                      <div class="bg-[#F8F8F8] rounded-lg p-2"><div class="text-[10px] text-[#505258]">Blast Radius</div><div id="final-sc-blast" class="font-mono font-bold text-[#101214]"></div></div>
+                      <div class="bg-[#F8F8F8] rounded-lg p-2"><div class="text-[10px] text-[#505258]">AST Syntax</div><div id="final-sc-ast" class="font-mono font-bold text-[#1F845A]"></div></div>
+                    </div>
+                    <div id="final-sc-summary" class="text-[11px] font-mono text-[#505258]"></div>
                   </div>
                   <pre id="final-output" class="code-surface rounded-xl p-3.5 text-xs font-mono overflow-x-auto whitespace-pre-wrap leading-relaxed"></pre>
                 </section>
@@ -2050,6 +2066,7 @@
         finalTitle.className = "text-sm font-bold text-[#1F845A]";
         finalBadge.textContent = snapshot.final_status || "HEALED";
         finalBadge.className = "px-3 py-0.5 rounded-full text-[11px] font-mono font-semibold border bg-[#DCFFF1] text-[#1F845A] border-[#BAF3DB]";
+        renderFinalScoreCard(snapshot.safety_report);
         finalOutput.textContent = snapshot.ci_logs || "All tests passed.";
         document.getElementById("final-ticket-btn")?.classList.add("hidden");
         copyFixedBtn.classList.toggle("hidden", !latestFixedCode);
@@ -2063,6 +2080,7 @@
         finalTitle.className = "text-sm font-bold text-[#7F5F01]";
         finalBadge.textContent = snapshot.final_status || "ESCALATED";
         finalBadge.className = "px-3 py-0.5 rounded-full text-[11px] font-mono font-semibold border bg-[#FFF7D6] text-[#7F5F01] border-[#F5CD47]";
+        renderFinalScoreCard(snapshot.safety_report);
         const reasonLine = snapshot.escalation_reason ? `\nReason: ${snapshot.escalation_reason}` : "";
         const tailBlock = snapshot.escalation_tail || snapshot.ci_logs || "";
         finalOutput.textContent =
@@ -2078,6 +2096,7 @@
         finalTitle.className = "text-sm font-bold text-[#AE2E24]";
         finalBadge.textContent = "ERROR";
         finalBadge.className = "px-3 py-0.5 rounded-full text-[11px] font-mono font-semibold border bg-[#FFECEB] text-[#AE2E24] border-[#F87168]";
+        renderFinalScoreCard(null);
         finalOutput.textContent = snapshot.escalation_reason || snapshot.error || "Unexpected execution error.";
         document.getElementById("final-ticket-btn")?.classList.remove("hidden");
         copyFixedBtn.classList.add("hidden");
@@ -2085,6 +2104,30 @@
         runBtn.disabled = false;
         if (currentSource) currentSource.close();
       }
+    }
+
+    function renderFinalScoreCard(safety) {
+      const pill = document.getElementById("final-score-pill");
+      const card = document.getElementById("final-score-card");
+      if (!pill || !card) return;
+      if (!safety || safety.confidence_score === undefined || safety.confidence_score === null) {
+        pill.classList.add("hidden");
+        card.classList.add("hidden");
+        return;
+      }
+      const sc = Number(safety.confidence_score);
+      pill.textContent = `Confidence Score: ${sc}/100`;
+      pill.className = sc >= 80
+        ? "px-3 py-0.5 rounded-full text-[11px] font-mono font-bold bg-[#DCFFF1] text-[#1F845A] border border-[#BAF3DB]"
+        : sc >= 60
+          ? "px-3 py-0.5 rounded-full text-[11px] font-mono font-bold bg-[#FFF7D6] text-[#7F5F01] border border-[#F5CD47]"
+          : "px-3 py-0.5 rounded-full text-[11px] font-mono font-bold bg-[#FFECEB] text-[#AE2E24] border border-[#F87168]";
+      card.classList.remove("hidden");
+      document.getElementById("final-sc-integrity").textContent = safety.test_integrity || "VERIFIED";
+      document.getElementById("final-sc-adv").textContent = safety.adversarial_tests_passed ? "PASSED" : "ADVISORY";
+      document.getElementById("final-sc-blast").textContent = `${safety.lines_changed ?? 0} lines`;
+      document.getElementById("final-sc-ast").textContent = safety.ast_valid ? "VALID" : "INVALID";
+      document.getElementById("final-sc-summary").textContent = safety.score_summary || safety.attack_hypothesis || "";
     }
 
     function renderMemoryTable(filterText = "") {
@@ -2709,6 +2752,24 @@
     setInterval(checkHealth, 15000);
     loadScenarios();
     loadMemoryBank();
+    loadRepoCatalog();
+
+    async function loadRepoCatalog() {
+      const sel = document.getElementById("catalog-repo-select");
+      if (!sel) return;
+      try {
+        const res = await fetch("/api/repos/catalog");
+        const data = await res.json();
+        const items = data.repositories || [];
+        sel.innerHTML = `<option value="">Pick any of ${items.length} Hackathon Python Repos...</option>` +
+          items.map((r, i) => `<option value="${escapeHtml(r.url)}">${i + 1}. ${escapeHtml(r.repo)} (${escapeHtml(r.stars)} ★ · ${escapeHtml(r.tier)})</option>`).join("");
+        sel.addEventListener("change", () => {
+          if (sel.value) document.getElementById("github-url-input").value = sel.value;
+        });
+      } catch {
+        sel.innerHTML = '<option value="">Enter any public GitHub URL below</option>';
+      }
+    }
     if (window.location.pathname === "/admin" || new URLSearchParams(window.location.search).get("tab") === "admin") {
       switchTab("tickets");
       setTimeout(() => setTicketsScope("admin"), 50);
