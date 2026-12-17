@@ -350,3 +350,112 @@ def resolve_ticket(
             verified_diff=resolution_note.strip()[:2000],
         )
     return _row_to_ticket(updated) if updated else None
+
+
+def list_all_tickets(
+    *,
+    status_filter: str | None = None,
+    limit: int = 200,
+    db_path: str | Path | None = None,
+) -> dict[str, Any]:
+    """Return all tickets across all users for the Admin Ticket Inbox."""
+    conn = _connect(db_path)
+    try:
+        clean_filter = (status_filter or "").strip().upper()
+        if clean_filter in ("OPEN", "AUTO-TRIAGED", "RESOLVED"):
+            rows = conn.execute(
+                "SELECT * FROM tickets WHERE status = ? ORDER BY created_at DESC LIMIT ?",
+                (clean_filter, limit),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT * FROM tickets ORDER BY created_at DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+
+        counts_rows = conn.execute(
+            "SELECT status, COUNT(*) AS cnt FROM tickets GROUP BY status"
+        ).fetchall()
+    finally:
+        conn.close()
+
+    counts = {"total": 0, "open": 0, "auto_triaged": 0, "resolved": 0}
+    for cr in counts_rows:
+        st = str(cr["status"] or "").upper()
+        n = int(cr["cnt"] or 0)
+        counts["total"] += n
+        if st == "OPEN":
+            counts["open"] += n
+        elif st == "AUTO-TRIAGED":
+            counts["auto_triaged"] += n
+        elif st == "RESOLVED":
+            counts["resolved"] += n
+
+    tickets = []
+    for row in rows:
+        item = _row_to_ticket(row)
+        item["admin_screenshot_url"] = (
+            f"/api/admin/tickets/{item['ticket_id']}/screenshot"
+            if item["has_screenshot"]
+            else ""
+        )
+        tickets.append(item)
+    return {"counts": counts, "tickets": tickets}
+
+
+def get_any_ticket_screenshot_path(
+    ticket_id: str,
+    *,
+    db_path: str | Path | None = None,
+) -> Path | None:
+    """Return screenshot Path for any ticket (used by Admin Ticket Inbox)."""
+    conn = _connect(db_path)
+    try:
+        row = conn.execute(
+            "SELECT screenshot_path FROM tickets WHERE ticket_id = ?",
+            (ticket_id,),
+        ).fetchone()
+    finally:
+        conn.close()
+    if not row or not row["screenshot_path"]:
+        return None
+    p = Path(row["screenshot_path"])
+    return p if p.is_file() else None
+
+
+def admin_resolve_ticket(
+    ticket_id: str,
+    resolution_note: str = "",
+    *,
+    db_path: str | Path | None = None,
+) -> dict[str, Any] | None:
+    """Mark any ticket RESOLVED by admin and feed optional resolution note to Self-Upgrade FTS5."""
+    conn = _connect(db_path)
+    try:
+        row = conn.execute(
+            "SELECT * FROM tickets WHERE ticket_id = ?",
+            (ticket_id,),
+        ).fetchone()
+        if not row:
+            return None
+        conn.execute(
+            "UPDATE tickets SET status = 'RESOLVED' WHERE ticket_id = ?",
+            (ticket_id,),
+        )
+        conn.commit()
+        updated = conn.execute(
+            "SELECT * FROM tickets WHERE ticket_id = ?",
+            (ticket_id,),
+        ).fetchone()
+    finally:
+        conn.close()
+
+    if resolution_note and resolution_note.strip():
+        upsert_learned_pattern(
+            source_type="admin_ticket_resolution",
+            error_signature=f"{row['category']} {row['failed_stage']}".strip(),
+            ast_pattern=", ".join(json.loads(row["running_files_json"] or "[]")[:5]),
+            root_cause=row["auto_diagnosis"] or row["description"][:300],
+            verified_diff=resolution_note.strip()[:2000],
+        )
+    return _row_to_ticket(updated) if updated else None
