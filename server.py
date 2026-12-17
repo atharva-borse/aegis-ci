@@ -46,8 +46,11 @@ from agent.self_upgrade import (
 from agent.state import AgentState
 from agent.ticket_store import (
     MAX_SCREENSHOT_BYTES,
+    admin_resolve_ticket,
     create_ticket,
+    get_any_ticket_screenshot_path,
     get_ticket_screenshot_path,
+    list_all_tickets,
     list_user_tickets,
     resolve_ticket,
 )
@@ -980,6 +983,13 @@ def serve_index() -> FileResponse:
     return FileResponse(STATIC_INDEX, headers=_NO_CACHE_HTML_HEADERS)
 
 
+@app.get("/admin")
+def serve_admin() -> FileResponse:
+    if not STATIC_INDEX.exists():
+        raise HTTPException(status_code=404, detail="static/index.html not found.")
+    return FileResponse(STATIC_INDEX, headers=_NO_CACHE_HTML_HEADERS)
+
+
 @app.get("/login")
 def serve_login() -> FileResponse:
     if not STATIC_LOGIN.exists():
@@ -1013,6 +1023,61 @@ def _verify_google_id_token(credential: str, expected_client_id: str) -> dict[st
     return info
 
 
+def _is_admin_request(
+    request: Request,
+    x_aegis_admin_key: str | None = None,
+) -> bool:
+    """Authorize Admin Inbox via AEGIS_ADMIN_KEY, AEGIS_ADMIN_EMAILS, AEGIS_ADMIN_LOGINS, or direct localhost dev."""
+    configured_key = os.getenv("AEGIS_ADMIN_KEY", "").strip()
+    candidate_key = (
+        x_aegis_admin_key
+        or request.headers.get("X-Aegis-Admin-Key")
+        or request.query_params.get("admin_key")
+        or ""
+    ).strip()
+    if configured_key and candidate_key and hmac.compare_digest(configured_key, candidate_key):
+        return True
+
+    sess = _verify_session_cookie(request.cookies.get(SESSION_COOKIE_NAME))
+    if sess and sess.get("provider") in ("google", "github", "email"):
+        user_id = str(sess.get("user_id") or "")
+        profile = get_user_profile(user_id) or {}
+        email = str(profile.get("email") or sess.get("email") or "").strip().lower()
+        gh_login = str(sess.get("github_login") or "").strip().lower()
+
+        admin_emails = {
+            e.strip().lower()
+            for e in os.getenv("AEGIS_ADMIN_EMAILS", "").split(",")
+            if e.strip()
+        }
+        admin_logins = {
+            g.strip().lower()
+            for g in os.getenv("AEGIS_ADMIN_LOGINS", "atharva-borse").split(",")
+            if g.strip()
+        }
+        if email and email in admin_emails:
+            return True
+        if gh_login and gh_login in admin_logins:
+            return True
+
+    host = (request.headers.get("host") or "").split(":")[0].lower()
+    forwarded_host = request.headers.get("x-forwarded-host", "").strip()
+    if not forwarded_host and host in ("127.0.0.1", "localhost"):
+        return True
+    return False
+
+
+def _require_admin(request: Request, x_aegis_admin_key: str | None = None) -> None:
+    if not _is_admin_request(request, x_aegis_admin_key=x_aegis_admin_key):
+        raise HTTPException(
+            status_code=403,
+            detail=(
+                "Admin access required. Sign in with an authorized GitHub/email admin account "
+                "(AEGIS_ADMIN_LOGINS / AEGIS_ADMIN_EMAILS) or provide X-Aegis-Admin-Key (AEGIS_ADMIN_KEY)."
+            ),
+        )
+
+
 @app.get("/api/auth/me")
 def auth_me(
     request: Request,
@@ -1021,6 +1086,7 @@ def auth_me(
     client_id = _google_client_id()
     gh_id, gh_sec = _github_oauth_config()
     github_enabled = bool(gh_id and gh_sec)
+    is_admin = _is_admin_request(request)
     sess = _verify_session_cookie(request.cookies.get(SESSION_COOKIE_NAME))
     if sess and sess.get("provider") in ("google", "github", "email"):
         provider = str(sess["provider"])
@@ -1031,12 +1097,14 @@ def auth_me(
             "google_client_id": client_id,
             "github_enabled": github_enabled,
             "authenticated": True,
+            "is_admin": is_admin,
             "provider": provider,
             "user": {
                 "user_id": user_id,
                 "name": profile.get("name") or sess.get("name") or "",
                 "email": profile.get("email") or sess.get("email") or "",
                 "picture": profile.get("picture") or sess.get("picture") or "",
+                "github_login": sess.get("github_login") or "",
             },
         }
 
@@ -1050,6 +1118,7 @@ def auth_me(
         "google_client_id": client_id,
         "github_enabled": github_enabled,
         "authenticated": bool(guest_id),
+        "is_admin": is_admin,
         "provider": "guest",
         "user": {"user_id": guest_id, "name": "Guest Workspace", "email": "", "picture": ""}
         if guest_id
@@ -1189,6 +1258,7 @@ def auth_github_callback(
             "email": email,
             "name": name,
             "picture": picture,
+            "github_login": str(gh_user.get("login") or ""),
         },
     )
     return resp
@@ -1730,7 +1800,7 @@ async def submit_ticket(
     shot_filename: str | None = None
     shot_bytes: bytes | None = None
 
-    if "multipart/form-data" in ctype:
+    if "multipart/form-data" in ctype or "application/x-www-form-urlencoded" in ctype:
         form = await request.form()
         category = str(form.get("category") or "Other").strip()
         demo_worked = str(form.get("demo_worked") or "Haven't tried").strip()
@@ -1848,6 +1918,43 @@ def resolve_user_ticket(
 ) -> dict[str, Any]:
     user_id = _resolve_tenant_user_id(request, x_aegis_user_id)
     updated = resolve_ticket(user_id, ticket_id, resolution_note=body.resolution_note)
+    if not updated:
+        raise HTTPException(status_code=404, detail=f"Unknown ticket '{ticket_id}'.")
+    return updated
+
+
+@app.get("/api/admin/tickets")
+def admin_list_tickets(
+    request: Request,
+    status: str | None = None,
+    x_aegis_admin_key: str | None = Header(default=None, alias="X-Aegis-Admin-Key"),
+) -> dict[str, Any]:
+    _require_admin(request, x_aegis_admin_key=x_aegis_admin_key)
+    return list_all_tickets(status_filter=status)
+
+
+@app.get("/api/admin/tickets/{ticket_id}/screenshot")
+def admin_get_ticket_screenshot(
+    ticket_id: str,
+    request: Request,
+    x_aegis_admin_key: str | None = Header(default=None, alias="X-Aegis-Admin-Key"),
+) -> FileResponse:
+    _require_admin(request, x_aegis_admin_key=x_aegis_admin_key)
+    shot_path = get_any_ticket_screenshot_path(ticket_id)
+    if not shot_path:
+        raise HTTPException(status_code=404, detail="Screenshot not found.")
+    return FileResponse(path=shot_path)
+
+
+@app.post("/api/admin/tickets/{ticket_id}/resolve")
+def admin_resolve_any_ticket(
+    ticket_id: str,
+    body: ResolveTicketRequest,
+    request: Request,
+    x_aegis_admin_key: str | None = Header(default=None, alias="X-Aegis-Admin-Key"),
+) -> dict[str, Any]:
+    _require_admin(request, x_aegis_admin_key=x_aegis_admin_key)
+    updated = admin_resolve_ticket(ticket_id, resolution_note=body.resolution_note)
     if not updated:
         raise HTTPException(status_code=404, detail=f"Unknown ticket '{ticket_id}'.")
     return updated
