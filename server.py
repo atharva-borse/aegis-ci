@@ -15,12 +15,13 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
+import zlib
 from collections import defaultdict, deque
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
-from fastapi import FastAPI, Header, HTTPException, Request, Response
+from fastapi import FastAPI, File, Form, Header, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse, RedirectResponse, StreamingResponse
 from pydantic import BaseModel
 
@@ -35,7 +36,21 @@ from agent.env_manager import is_dep_install_allowed
 from agent.graph import open_compiled_graph
 from agent.memory import list_learned_fixes
 from agent.sandbox_guard import validate_custom_code, validate_workspace_files
+from agent.self_upgrade import (
+    ZIP_EXTRACT_MAX_BYTES,
+    ZIP_UPLOAD_MAX_BYTES,
+    download_public_github_zipball,
+    get_self_upgrade_status,
+    safe_extract_repo_zip,
+)
 from agent.state import AgentState
+from agent.ticket_store import (
+    MAX_SCREENSHOT_BYTES,
+    create_ticket,
+    get_ticket_screenshot_path,
+    list_user_tickets,
+    resolve_ticket,
+)
 from agent.tools import hash_test_files
 from agent.user_store import (
     authenticate_email_account,
@@ -171,6 +186,15 @@ class EmailSignupRequest(BaseModel):
 class EmailLoginRequest(BaseModel):
     email: str
     password: str
+
+
+class RepoRunRequest(BaseModel):
+    repo_url: str
+    install_deps: bool | None = None
+
+
+class ResolveTicketRequest(BaseModel):
+    resolution_note: str = ""
 
 
 @dataclass
@@ -384,7 +408,7 @@ def _safe_extract_zip(
 
     try:
         zf = zipfile.ZipFile(zip_path)
-    except zipfile.BadZipFile as exc:
+    except (zipfile.BadZipFile, OSError, EOFError, zlib.error) as exc:
         raise HTTPException(status_code=400, detail=f"Invalid ZIP archive: {exc}") from exc
 
     dest_root = dest_dir.resolve()
@@ -400,7 +424,15 @@ def _safe_extract_zip(
         for info in zf.infolist():
             if info.is_dir():
                 continue
-            raw_rel = info.filename.replace("\\", "/").lstrip("/")
+            if "\x00" in info.filename or any(ord(ch) < 32 for ch in info.filename):
+                raise HTTPException(status_code=400, detail="Unsafe control characters detected in archive.")
+            raw_norm = info.filename.replace("\\", "/")
+            if raw_norm.startswith("/") or ".." in raw_norm.split("/") or re.match(r"^[A-Za-z]:", raw_norm):
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Unsafe path detected in archive: '{info.filename}'.",
+                )
+            raw_rel = raw_norm
             if not raw_rel or raw_rel.startswith("__MACOSX/"):
                 continue
             parts = [p for p in raw_rel.split("/") if p]
@@ -448,8 +480,7 @@ def _safe_extract_zip(
                     status_code=400,
                     detail=f"Repository exceeds {MAX_ARCHIVE_ENTRIES} code/config files.",
                 )
-            total_uncompressed += info.file_size
-            if total_uncompressed > MAX_EXTRACTED_BYTES:
+            if info.file_size > MAX_EXTRACTED_BYTES or (total_uncompressed + info.file_size) > MAX_EXTRACTED_BYTES:
                 raise HTTPException(
                     status_code=400,
                     detail=f"Extracted code exceeds {MAX_EXTRACTED_BYTES // (1024 * 1024)} MB limit.",
@@ -462,8 +493,28 @@ def _safe_extract_zip(
                     detail=f"Unsafe path detected in archive: '{info.filename}'.",
                 )
             out_path.parent.mkdir(parents=True, exist_ok=True)
-            with zf.open(info) as src, open(out_path, "wb") as dst:
-                shutil.copyfileobj(src, dst, length=65536)
+            try:
+                with zf.open(info) as src, open(out_path, "wb") as dst:
+                    while True:
+                        chunk = src.read(65536)
+                        if not chunk:
+                            break
+                        total_uncompressed += len(chunk)
+                        if total_uncompressed > MAX_EXTRACTED_BYTES:
+                            raise HTTPException(
+                                status_code=400,
+                                detail=f"Extracted code exceeds {MAX_EXTRACTED_BYTES // (1024 * 1024)} MB limit.",
+                            )
+                        dst.write(chunk)
+            except HTTPException:
+                out_path.unlink(missing_ok=True)
+                raise
+            except (zipfile.BadZipFile, zlib.error, EOFError, RuntimeError, OSError, UnicodeDecodeError) as exc:
+                out_path.unlink(missing_ok=True)
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Corrupted ZIP archive entry '{info.filename}': {exc}",
+                ) from exc
 
 
 def _prepare_zip_path_workspace(
@@ -666,6 +717,24 @@ def _make_snapshot(
     error: str | None = None,
 ) -> dict[str, Any]:
     patch = state.get("current_patch") or {}
+    traces = state.get("trace_events") or []
+    ci_logs = state.get("ci_logs", "") or ""
+    escalation_reason = state.get("escalation_reason") or ""
+    escalation_tail = state.get("escalation_tail") or ""
+    final_status = state.get("final_status", "") or ""
+    if not escalation_reason and (
+        run.status == "ESCALATED"
+        or final_status.startswith("ESCALATED")
+        or final_status in ("REJECTED_BY_HUMAN", "FINAL_CHECK_FAILED")
+        or error
+    ):
+        escalation_reason = (
+            error
+            or (traces[-1].get("summary") if traces else "")
+            or "Execution escalated without passing verification."
+        )
+    if not escalation_tail and ci_logs:
+        escalation_tail = "\n".join(ci_logs.splitlines()[-30:])
     return {
         "thread_id": run.thread_id,
         "user_id": state.get("user_id") or run.user_id,
@@ -682,16 +751,18 @@ def _make_snapshot(
         "safety_report": (interrupt_payload or {}).get("safety_report")
         or state.get("safety_report"),
         "critic_report": state.get("critic_report"),
-        "trace_events": state.get("trace_events", []),
+        "trace_events": traces,
         "retry_count": state.get("retry_count", 0),
         "test_status": state.get("test_status", "PENDING"),
-        "final_status": state.get("final_status", ""),
+        "final_status": final_status,
+        "escalation_reason": escalation_reason,
+        "escalation_tail": escalation_tail,
         "diff_text": (interrupt_payload or {}).get("diff")
         or state.get("diff_text", ""),
         "explanation": (interrupt_payload or {}).get("explanation")
         or patch.get("explanation", ""),
         "fixed_code": patch.get("fixed_code", ""),
-        "ci_logs": state.get("ci_logs", ""),
+        "ci_logs": ci_logs,
         "error": error,
     }
 
@@ -1361,6 +1432,8 @@ def _launch_healing_run(
     raw_user_id: str | None,
     zip_bytes: bytes | None = None,
     zip_path: Path | None = None,
+    strict_zip_path: Path | None = None,
+    strict_repo_url: str | None = None,
 ) -> dict[str, str]:
     if _is_emergency_paused():
         raise HTTPException(
@@ -1377,7 +1450,45 @@ def _launch_healing_run(
     workspace_dir = Path(tempfile.mkdtemp(prefix=f"{WORKSPACE_PREFIX}{thread_id}_"))
 
     try:
-        if zip_path is not None:
+        if strict_zip_path is not None:
+            try:
+                safe_extract_repo_zip(
+                    strict_zip_path,
+                    workspace_dir,
+                    max_uncompressed_bytes=ZIP_EXTRACT_MAX_BYTES,
+                )
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+            is_safe, reason = validate_workspace_files(workspace_dir)
+            if not is_safe:
+                raise HTTPException(status_code=400, detail=reason)
+            th = hash_test_files(workspace_dir)
+            target_file = ""
+            test_file = next(iter(th), "") if len(th) == 1 else ""
+            auto_hunt = len(th) == 0
+        elif strict_repo_url is not None:
+            fd, tmp_repo_zip_str = tempfile.mkstemp(prefix="aegis_repo_", suffix=".zip")
+            os.close(fd)
+            tmp_repo_zip = Path(tmp_repo_zip_str)
+            try:
+                download_public_github_zipball(strict_repo_url, tmp_repo_zip)
+                safe_extract_repo_zip(
+                    tmp_repo_zip,
+                    workspace_dir,
+                    max_uncompressed_bytes=ZIP_EXTRACT_MAX_BYTES,
+                )
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+            finally:
+                tmp_repo_zip.unlink(missing_ok=True)
+            is_safe, reason = validate_workspace_files(workspace_dir)
+            if not is_safe:
+                raise HTTPException(status_code=400, detail=reason)
+            th = hash_test_files(workspace_dir)
+            target_file = ""
+            test_file = next(iter(th), "") if len(th) == 1 else ""
+            auto_hunt = len(th) == 0
+        elif zip_path is not None:
             target_file, test_file, auto_hunt = _prepare_zip_path_workspace(
                 zip_path, workspace_dir
             )
@@ -1494,6 +1605,8 @@ def _launch_healing_run(
         "retry_count": 0,
         "approved": None,
         "final_status": "",
+        "escalation_reason": "",
+        "escalation_tail": "",
         "started_at": time.time(),
         "trace_events": [],
     }
@@ -1519,6 +1632,225 @@ def create_run(
     x_aegis_user_id: str | None = Header(default=None, alias="X-Aegis-User-ID"),
 ) -> dict[str, str]:
     return _launch_healing_run(body, request, x_aegis_user_id)
+
+
+@app.post("/api/runs/zip")
+async def upload_zip_multipart_run(
+    request: Request,
+    file: UploadFile = File(...),
+    install_deps: bool | None = Form(default=None),
+    x_aegis_user_id: str | None = Header(default=None, alias="X-Aegis-User-ID"),
+) -> dict[str, str]:
+    if _is_emergency_paused():
+        raise HTTPException(
+            status_code=503,
+            detail="Agent engine temporarily paused for maintenance.",
+        )
+    if file.filename and not file.filename.lower().endswith(".zip"):
+        raise HTTPException(status_code=400, detail="Please upload a .zip archive.")
+
+    fd, tmp_zip_str = tempfile.mkstemp(prefix="aegis_zip_", suffix=".zip")
+    os.close(fd)
+    tmp_zip = Path(tmp_zip_str)
+    total_bytes = 0
+    try:
+        with open(tmp_zip, "wb") as out_f:
+            while True:
+                chunk = await file.read(65536)
+                if not chunk:
+                    break
+                total_bytes += len(chunk)
+                if total_bytes > ZIP_UPLOAD_MAX_BYTES:
+                    raise HTTPException(
+                        status_code=413,
+                        detail=f"ZIP upload exceeds {ZIP_UPLOAD_MAX_BYTES // (1024 * 1024)} MB limit.",
+                    )
+                out_f.write(chunk)
+        if total_bytes == 0:
+            raise HTTPException(status_code=400, detail="Please upload a non-empty .zip archive.")
+
+        return await asyncio.to_thread(
+            _launch_healing_run,
+            CreateRunRequest(scenario_id="zip", install_deps=install_deps),
+            request,
+            x_aegis_user_id,
+            None,
+            None,
+            tmp_zip,
+            None,
+        )
+    finally:
+        await file.close()
+        tmp_zip.unlink(missing_ok=True)
+
+
+@app.post("/api/runs/repo")
+async def create_github_repo_run(
+    body: RepoRunRequest,
+    request: Request,
+    x_aegis_user_id: str | None = Header(default=None, alias="X-Aegis-User-ID"),
+) -> dict[str, str]:
+    return await asyncio.to_thread(
+        _launch_healing_run,
+        CreateRunRequest(
+            scenario_id="github",
+            repo_url=body.repo_url,
+            install_deps=body.install_deps,
+        ),
+        request,
+        x_aegis_user_id,
+        None,
+        None,
+        None,
+        body.repo_url,
+    )
+
+
+@app.get("/api/self-upgrade/status")
+def self_upgrade_status() -> dict[str, Any]:
+    return get_self_upgrade_status()
+
+
+@app.post("/api/tickets")
+async def submit_ticket(
+    request: Request,
+    x_aegis_user_id: str | None = Header(default=None, alias="X-Aegis-User-ID"),
+) -> dict[str, Any]:
+    user_id = _resolve_tenant_user_id(request, x_aegis_user_id)
+    ctype = (request.headers.get("content-type") or "").lower()
+
+    category = "Other"
+    demo_worked = "Haven't tried"
+    has_pytest_asserts = "Yes"
+    description = ""
+    thread_id = ""
+    failed_stage = ""
+    running_files: list[str] = []
+    trace_tail = ""
+    shot_filename: str | None = None
+    shot_bytes: bytes | None = None
+
+    if "multipart/form-data" in ctype:
+        form = await request.form()
+        category = str(form.get("category") or "Other").strip()
+        demo_worked = str(form.get("demo_worked") or "Haven't tried").strip()
+        has_pytest_asserts = str(form.get("has_pytest_asserts") or "Yes").strip()
+        description = str(form.get("description") or "").strip()
+        thread_id = str(form.get("thread_id") or "").strip()
+        failed_stage = str(form.get("failed_stage") or "").strip()
+        trace_tail = str(form.get("trace_tail") or "")
+        raw_files = str(form.get("running_files_json") or form.get("running_files") or "").strip()
+        if raw_files:
+            try:
+                parsed_files = json.loads(raw_files)
+                if isinstance(parsed_files, list):
+                    running_files = [str(x) for x in parsed_files]
+            except json.JSONDecodeError:
+                running_files = [f.strip() for f in raw_files.split(",") if f.strip()]
+        upload = form.get("screenshot")
+        if upload is not None and hasattr(upload, "read"):
+            shot_filename = getattr(upload, "filename", None) or "screenshot.png"
+            chunks: list[bytes] = []
+            total = 0
+            while True:
+                chunk = await upload.read(65536)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > MAX_SCREENSHOT_BYTES:
+                    raise HTTPException(
+                        status_code=413,
+                        detail="Screenshot exceeds 2 MB limit.",
+                    )
+                chunks.append(chunk)
+            await upload.close()
+            if chunks:
+                shot_bytes = b"".join(chunks)
+    else:
+        try:
+            payload = await request.json()
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"Invalid ticket payload: {exc}") from exc
+        category = str(payload.get("category") or "Other").strip()
+        demo_worked = str(payload.get("demo_worked") or "Haven't tried").strip()
+        has_pytest_asserts = str(payload.get("has_pytest_asserts") or "Yes").strip()
+        description = str(payload.get("description") or "").strip()
+        thread_id = str(payload.get("thread_id") or "").strip()
+        failed_stage = str(payload.get("failed_stage") or "").strip()
+        trace_tail = str(payload.get("trace_tail") or "")
+        raw_files = payload.get("running_files") or []
+        if isinstance(raw_files, list):
+            running_files = [str(x) for x in raw_files]
+        b64 = str(payload.get("screenshot_base64") or "").strip()
+        if b64:
+            if "," in b64 and b64.startswith("data:"):
+                b64 = b64.split(",", 1)[1]
+            try:
+                shot_bytes = base64.b64decode(b64, validate=True)
+            except (binascii.Error, ValueError) as exc:
+                raise HTTPException(status_code=400, detail="Invalid base64 screenshot.") from exc
+            if len(shot_bytes) > MAX_SCREENSHOT_BYTES:
+                raise HTTPException(status_code=413, detail="Screenshot exceeds 2 MB limit.")
+            shot_filename = str(payload.get("screenshot_filename") or "screenshot.png")
+
+    if not description:
+        raise HTTPException(status_code=400, detail="Please enter an issue description.")
+
+    try:
+        ticket = create_ticket(
+            user_id=user_id,
+            category=category,
+            demo_worked=demo_worked,
+            has_pytest_asserts=has_pytest_asserts,
+            description=description,
+            thread_id=thread_id,
+            failed_stage=failed_stage,
+            running_files=running_files,
+            trace_tail=trace_tail,
+            screenshot_filename=shot_filename,
+            screenshot_bytes=shot_bytes,
+        )
+    except ValueError as exc:
+        msg = str(exc)
+        status_code = 413 if "2 MB" in msg else 400
+        raise HTTPException(status_code=status_code, detail=msg) from exc
+    return ticket
+
+
+@app.get("/api/tickets")
+def list_tickets(
+    request: Request,
+    x_aegis_user_id: str | None = Header(default=None, alias="X-Aegis-User-ID"),
+) -> dict[str, Any]:
+    user_id = _resolve_tenant_user_id(request, x_aegis_user_id)
+    return {"user_id": user_id, "tickets": list_user_tickets(user_id)}
+
+
+@app.get("/api/tickets/{ticket_id}/screenshot")
+def get_ticket_screenshot(
+    ticket_id: str,
+    request: Request,
+    x_aegis_user_id: str | None = Header(default=None, alias="X-Aegis-User-ID"),
+) -> FileResponse:
+    user_id = _resolve_tenant_user_id(request, x_aegis_user_id)
+    shot_path = get_ticket_screenshot_path(user_id, ticket_id)
+    if not shot_path:
+        raise HTTPException(status_code=404, detail="Screenshot not found.")
+    return FileResponse(path=shot_path)
+
+
+@app.post("/api/tickets/{ticket_id}/resolve")
+def resolve_user_ticket(
+    ticket_id: str,
+    body: ResolveTicketRequest,
+    request: Request,
+    x_aegis_user_id: str | None = Header(default=None, alias="X-Aegis-User-ID"),
+) -> dict[str, Any]:
+    user_id = _resolve_tenant_user_id(request, x_aegis_user_id)
+    updated = resolve_ticket(user_id, ticket_id, resolution_note=body.resolution_note)
+    if not updated:
+        raise HTTPException(status_code=404, detail=f"Unknown ticket '{ticket_id}'.")
+    return updated
 
 
 @app.post("/api/runs/upload")

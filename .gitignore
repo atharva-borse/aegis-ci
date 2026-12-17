@@ -10,3 +10,4 @@ fix_memory.db-*
 data/
 temp_runs/
 *.tar.gz
+aegis_ci_stress_test/

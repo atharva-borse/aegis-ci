@@ -5,3 +5,4 @@ pydantic
 tenacity
 fastapi
 uvicorn
+python-multipart

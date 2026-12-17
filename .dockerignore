@@ -13,3 +13,4 @@ docker-compose.yml
 deploy.ps1
 *.tar.gz
 data/
+aegis_ci_stress_test/
