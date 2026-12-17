@@ -321,9 +321,9 @@
 
     document.getElementById("google-fallback-btn").addEventListener("click", () => {
       const note = document.getElementById("oauth-setup-note");
-      document.getElementById("oauth-setup-title").textContent = "Google OAuth Client ID not configured in .env";
+      document.getElementById("oauth-setup-title").textContent = "Google OAuth Client ID not configured";
       document.getElementById("oauth-setup-body").textContent =
-        `Set GOOGLE_CLIENT_ID=your-id.apps.googleusercontent.com in .env (with Authorized JS Origin ${window.location.origin}) and restart uvicorn — or create an account below with Email & Password.`;
+        `Set GOOGLE_CLIENT_ID=your-id.apps.googleusercontent.com in your host environment or .env (with Authorized JS Origin ${window.location.origin}) — or create an account below with Email & Password.`;
       note.classList.remove("hidden");
     });
 
@@ -333,9 +333,9 @@
         return;
       }
       const note = document.getElementById("oauth-setup-note");
-      document.getElementById("oauth-setup-title").textContent = "GitHub OAuth App not configured in .env";
+      document.getElementById("oauth-setup-title").textContent = "GitHub OAuth App not configured";
       document.getElementById("oauth-setup-body").textContent =
-        `Create a GitHub OAuth App with callback URL ${window.location.origin}/api/auth/github/callback, set GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET in .env, and restart uvicorn — or sign up below with Email & Password.`;
+        `Create a GitHub OAuth App with callback URL ${window.location.origin}/api/auth/github/callback, set GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET in your host environment or .env — or sign up below with Email & Password.`;
       note.classList.remove("hidden");
     });
 
