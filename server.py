@@ -1027,7 +1027,7 @@ def _is_admin_request(
     request: Request,
     x_aegis_admin_key: str | None = None,
 ) -> bool:
-    """Authorize Admin Inbox via AEGIS_ADMIN_KEY, AEGIS_ADMIN_EMAILS, AEGIS_ADMIN_LOGINS, or direct localhost dev."""
+    """Authorize Admin Inbox strictly for verified owner OAuth email/login or AEGIS_ADMIN_KEY."""
     configured_key = os.getenv("AEGIS_ADMIN_KEY", "").strip()
     candidate_key = (
         x_aegis_admin_key
@@ -1039,7 +1039,8 @@ def _is_admin_request(
         return True
 
     sess = _verify_session_cookie(request.cookies.get(SESSION_COOKIE_NAME))
-    if sess and sess.get("provider") in ("google", "github", "email"):
+    # Only trust OAuth-verified providers (Google/GitHub) so unverified self-signup emails cannot claim admin.
+    if sess and sess.get("provider") in ("google", "github"):
         user_id = str(sess.get("user_id") or "")
         profile = get_user_profile(user_id) or {}
         email = str(profile.get("email") or sess.get("email") or "").strip().lower()
@@ -1047,7 +1048,7 @@ def _is_admin_request(
 
         admin_emails = {
             e.strip().lower()
-            for e in os.getenv("AEGIS_ADMIN_EMAILS", "").split(",")
+            for e in os.getenv("AEGIS_ADMIN_EMAILS", "atharvaborse15@gmail.com").split(",")
             if e.strip()
         }
         admin_logins = {
@@ -1060,10 +1061,6 @@ def _is_admin_request(
         if gh_login and gh_login in admin_logins:
             return True
 
-    host = (request.headers.get("host") or "").split(":")[0].lower()
-    forwarded_host = request.headers.get("x-forwarded-host", "").strip()
-    if not forwarded_host and host in ("127.0.0.1", "localhost"):
-        return True
     return False
 
 
@@ -1071,10 +1068,7 @@ def _require_admin(request: Request, x_aegis_admin_key: str | None = None) -> No
     if not _is_admin_request(request, x_aegis_admin_key=x_aegis_admin_key):
         raise HTTPException(
             status_code=403,
-            detail=(
-                "Admin access required. Sign in with an authorized GitHub/email admin account "
-                "(AEGIS_ADMIN_LOGINS / AEGIS_ADMIN_EMAILS) or provide X-Aegis-Admin-Key (AEGIS_ADMIN_KEY)."
-            ),
+            detail="Admin access denied. Sign in with the owner Google or GitHub account.",
         )
 
 
