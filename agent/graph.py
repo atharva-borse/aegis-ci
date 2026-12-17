@@ -18,7 +18,7 @@ from agent.storage import resolve_storage_path
 
 DEFAULT_DB_PATH = resolve_storage_path("AEGIS_CHECKPOINTS_DB", "checkpoints.db")
 MAX_RETRIES = 3
-MAX_HEAL_BUDGET_SECONDS = 180.0
+MAX_HEAL_BUDGET_SECONDS = 85.0
 
 
 def _budget_exhausted(state: AgentState) -> bool:

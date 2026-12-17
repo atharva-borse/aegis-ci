@@ -231,7 +231,7 @@ def _run_pytest_once_in_dir(
             env=env_copy,
             capture_output=True,
             text=True,
-            timeout=90 if python_executable else 45,
+            timeout=35 if python_executable else 22,
         )
 
     try:
@@ -264,7 +264,7 @@ def _run_pytest_once_in_dir(
                 result = _invoke(disable_plugins=True, py_override=shim_pp)
                 output = (result.stdout + "\n" + result.stderr).strip()
     except subprocess.TimeoutExpired:
-        limit_s = 90 if python_executable else 45
+        limit_s = 35 if python_executable else 22
         return (
             False,
             f"Pytest execution timed out after {limit_s} seconds.",
@@ -1302,6 +1302,22 @@ def _pin_target_from_traceback(
     return None
 
 
+def _select_fast_monorepo_targets(test_hashes: dict[str, str]) -> list[str]:
+    """Select up to 6 fast unit-test targets first when a huge monorepo has >60 test files."""
+    if len(test_hashes) <= 60:
+        return []
+    ranked = sorted(
+        test_hashes.keys(),
+        key=lambda p: (
+            0 if ("unit_tests" in p.lower() or "/unit/" in p.lower()) else 1,
+            0 if ("core" in p.lower() or p.count("/") <= 1) else 1,
+            len(p),
+            p,
+        ),
+    )
+    return ranked[:6]
+
+
 def triage_node(state: AgentState) -> dict[str, Any]:
     """Provision optional isolated repo env, run pytest (or Bug Hunter), and record SHA-256 test hashes."""
     start = time.perf_counter()
@@ -1339,7 +1355,13 @@ def triage_node(state: AgentState) -> dict[str, Any]:
         test_hashes = hash_test_files(repo_dir)
         hunt_note = f"Bug Hunter ({bug_desc}) -> generated {test_file} | "
 
-    targets = [test_file] if test_file else None
+    if test_file:
+        targets: list[str] | None = [test_file]
+    else:
+        mono_targets = _select_fast_monorepo_targets(test_hashes)
+        targets = mono_targets or None
+        if mono_targets:
+            env_note += f"Fast monorepo scope ({len(mono_targets)}/{len(test_hashes)} tests) | "
     passed, output = _run_pytest(
         repo_dir,
         test_targets=targets,
@@ -2109,7 +2131,7 @@ def verifier_node(state: AgentState) -> dict[str, Any]:
 
     # Multi-file healing: if the current target's tests turned green with zero regressions on solved tests,
     # promote this patch cleanly and advance to the next remaining failing test file.
-    if next_test_cand and (time.time() - float(state.get("started_at") or time.time())) < 175.0:
+    if next_test_cand and (time.time() - float(state.get("started_at") or time.time())) < 78.0:
         solved_set = set(state.get("solved_test_files") or [])
         next_logs = focused_next_output or output
         next_triage = _extract_triage_report("", False, next_logs).model_dump()
@@ -2792,9 +2814,9 @@ def escalate_node(state: AgentState) -> dict[str, Any]:
             if blocker_reason
             else "Escalated: repository requires uninstalled external packages in zero-install sandbox"
         )
-    elif time.time() - float(state.get("started_at") or time.time()) > 180.0 and state.get("retry_count", 0) < 3:
+    elif time.time() - float(state.get("started_at") or time.time()) > 85.0 and state.get("retry_count", 0) < 3:
         final_status = "ESCALATED_TIME_BUDGET"
-        summary = f"Escalated: 180s time budget exceeded after {state.get('retry_count', 0)} retries"
+        summary = f"Escalated: 85s soft time budget exceeded after {state.get('retry_count', 0)} retries"
     else:
         final_status = "ESCALATED_MAX_RETRIES"
         summary = f"Escalated: failed after {state.get('retry_count', 0)} retries"

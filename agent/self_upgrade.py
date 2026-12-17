@@ -1,15 +1,19 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import re
 import secrets
 import shutil
 import sqlite3
+import tempfile
 import urllib.error
+import urllib.parse
 import urllib.request
 import zipfile
 import zlib
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -19,6 +23,9 @@ from agent.storage import resolve_storage_path
 ZIP_UPLOAD_MAX_BYTES = 15 * 1024 * 1024
 ZIP_EXTRACT_MAX_BYTES = 40 * 1024 * 1024
 ZIP_MAX_ENTRIES = 5_000
+GITHUB_ZIPBALL_MAX_BYTES = 120 * 1024 * 1024
+GITHUB_EXTRACT_MAX_BYTES = 80 * 1024 * 1024
+GITHUB_MAX_ENTRIES = 12_000
 GITHUB_REPO_RE = re.compile(r"^https://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/?$")
 
 DEFAULT_UPGRADE_RULES = (
@@ -592,14 +599,24 @@ def safe_extract_repo_zip(
         top_dirs = {n.split("/", 1)[0] for n in raw_names if "/" in n}
         strip_top = len(top_dirs) == 1 and all("/" in n for n in raw_names)
 
+        skip_docs_large = len(raw_names) > 500
+        large_repo_skip_dirs = {
+            "docs", "doc", "docs_src", "examples", "example", "cookbook",
+            "notebooks", "benchmarks", ".github", "fixtures", "assets",
+        }
         total_bytes = 0
         for info, raw in zip(infos, raw_names):
             rel = raw.split("/", 1)[1] if (strip_top and "/" in raw) else raw
             parts = [p for p in rel.split("/") if p]
             if not parts or any(p in skip_parts for p in parts):
                 continue
+            if skip_docs_large and any(p.lower() in large_repo_skip_dirs for p in parts):
+                continue
             ext = Path(parts[-1]).suffix.lower()
-            if ext and ext not in allowed_exts and parts[-1] not in {"requirements.txt", "pytest.ini", "pyproject.toml", "setup.cfg"}:
+            if skip_docs_large:
+                if ext != ".py" and parts[-1] not in {"requirements.txt", "pytest.ini", "pyproject.toml", "setup.cfg", "setup.py"}:
+                    continue
+            elif ext and ext not in allowed_exts and parts[-1] not in {"requirements.txt", "pytest.ini", "pyproject.toml", "setup.cfg"}:
                 continue
 
             if len(extracted) >= max_entries:
@@ -633,6 +650,160 @@ def safe_extract_repo_zip(
                 raise ValueError(f"Corrupted ZIP entry '{info.filename}': {exc}") from exc
             extracted.append(rel)
     return extracted
+
+
+def _github_repo_metadata(owner: str, repo: str, timeout_s: int = 8) -> dict[str, Any]:
+    """Fetch lightweight repository size and default_branch metadata from GitHub REST API."""
+    url = f"https://api.github.com/repos/{owner}/{repo}"
+    req = urllib.request.Request(
+        url,
+        headers={"User-Agent": "AegisCI/1.0", "Accept": "application/vnd.github+json"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except Exception:
+        return {}
+
+
+def _sparse_download_github_python_files(
+    owner: str,
+    repo: str,
+    branch: str,
+    dest_dir: Path,
+    *,
+    max_files: int = 350,
+    max_total_bytes: int = 25 * 1024 * 1024,
+) -> list[str]:
+    """Fetch prioritized Python source, test, and config files directly for huge monorepos (e.g. LangChain, FastAPI)."""
+    tree_url = f"https://api.github.com/repos/{owner}/{repo}/git/trees/{urllib.parse.quote(branch)}?recursive=1"
+    req = urllib.request.Request(
+        tree_url,
+        headers={"User-Agent": "AegisCI/1.0", "Accept": "application/vnd.github+json"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            tree_data = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        raise ValueError(f"GitHub tree API returned HTTP {exc.code} for {owner}/{repo}.") from exc
+    except Exception as exc:
+        raise ValueError(f"Failed to inspect large repository structure: {exc}") from exc
+
+    skip_dirs = {
+        ".git", ".github", ".venv", "venv", "node_modules", "__pycache__",
+        "docs", "doc", "docs_src", "examples", "example", "cookbook", "notebooks",
+        "fixtures", "assets", "media", "dist", "build", "integration_tests", "scripts",
+    }
+    config_names = {"requirements.txt", "pytest.ini", "pyproject.toml", "setup.cfg", "setup.py"}
+    pkg_slug = repo.lower().replace("-", "_")
+
+    candidates: list[tuple[int, str]] = []
+    for item in tree_data.get("tree") or []:
+        if item.get("type") != "blob":
+            continue
+        rel = (item.get("path") or "").replace("\\", "/")
+        size = int(item.get("size") or 0)
+        if not rel or size <= 0 or size > 1024 * 1024:
+            continue
+        if rel.startswith("/") or ".." in rel.split("/") or re.match(r"^[A-Za-z]:", rel):
+            continue
+        parts = [p for p in rel.split("/") if p]
+        if any(p.lower() in skip_dirs for p in parts):
+            continue
+        fname = parts[-1]
+        if fname not in config_names and not fname.endswith(".py"):
+            continue
+
+        low = rel.lower()
+        prio = 50
+        if fname in config_names and len(parts) <= 3:
+            prio = 1
+        elif low.startswith(f"{pkg_slug}/") or "libs/core/" in low or low.startswith("src/"):
+            prio = 5
+        elif "unit_tests" in low or low.startswith("tests/") or fname.startswith("test_") or fname.endswith("_test.py"):
+            prio = 10
+        elif len(parts) <= 3:
+            prio = 15
+        prio += len(parts)
+        candidates.append((prio, rel))
+
+    if not candidates:
+        raise ValueError(f"No Python files found in {owner}/{repo}.")
+
+    candidates.sort(key=lambda x: (x[0], x[1]))
+    selected = [rel for _, rel in candidates[:max_files]]
+    dest_root = dest_dir.resolve()
+    branch_enc = urllib.parse.quote(branch)
+
+    def _fetch_one(rel_path: str) -> tuple[str, bytes | None]:
+        encoded_path = "/".join(urllib.parse.quote(seg) for seg in rel_path.split("/"))
+        raw_url = f"https://raw.githubusercontent.com/{owner}/{repo}/{branch_enc}/{encoded_path}"
+        r = urllib.request.Request(raw_url, headers={"User-Agent": "AegisCI/1.0"})
+        try:
+            with urllib.request.urlopen(r, timeout=10) as resp:
+                return rel_path, resp.read(1024 * 1024 + 1)
+        except Exception:
+            return rel_path, None
+
+    written: list[str] = []
+    total_bytes = 0
+    with ThreadPoolExecutor(max_workers=10) as pool:
+        for rel_path, content in pool.map(_fetch_one, selected):
+            if not content or len(content) > 1024 * 1024:
+                continue
+            total_bytes += len(content)
+            if total_bytes > max_total_bytes:
+                break
+            out_path = (dest_root / rel_path).resolve()
+            if not out_path.is_relative_to(dest_root):
+                continue
+            out_path.parent.mkdir(parents=True, exist_ok=True)
+            out_path.write_bytes(content)
+            written.append(rel_path)
+
+    if not written:
+        raise ValueError(f"Unable to fetch Python source files from {owner}/{repo}.")
+    return written
+
+
+def fetch_github_repo_to_workspace(repo_url: str, dest_dir: Path) -> tuple[str, str, str]:
+    """Fetch any public GitHub repo quickly (zipball <=120MB, or sparse Python fallback for large monorepos)."""
+    owner, repo = validate_strict_github_repo_url(repo_url)
+    meta = _github_repo_metadata(owner, repo)
+    size_kb = int(meta.get("size") or 0)
+    default_branch = str(meta.get("default_branch") or "main")
+
+    if size_kb > 60_000:
+        _sparse_download_github_python_files(owner, repo, default_branch, dest_dir)
+        return owner, repo, "sparse_python_tree"
+
+    fd, tmp_str = tempfile.mkstemp(prefix="aegis_repo_", suffix=".zip")
+    os.close(fd)
+    tmp_zip = Path(tmp_str)
+    try:
+        try:
+            download_public_github_zipball(
+                repo_url,
+                tmp_zip,
+                max_bytes=GITHUB_ZIPBALL_MAX_BYTES,
+                timeout_s=22,
+            )
+            safe_extract_repo_zip(
+                tmp_zip,
+                dest_dir,
+                max_uncompressed_bytes=GITHUB_EXTRACT_MAX_BYTES,
+                max_entries=GITHUB_MAX_ENTRIES,
+            )
+            return owner, repo, "zipball"
+        except ValueError as exc:
+            if "exceeds" in str(exc).lower():
+                shutil.rmtree(dest_dir, ignore_errors=True)
+                dest_dir.mkdir(parents=True, exist_ok=True)
+                _sparse_download_github_python_files(owner, repo, default_branch, dest_dir)
+                return owner, repo, "sparse_python_tree"
+            raise
+    finally:
+        tmp_zip.unlink(missing_ok=True)
 
 
 def validate_strict_github_repo_url(repo_url: str) -> tuple[str, str]:
