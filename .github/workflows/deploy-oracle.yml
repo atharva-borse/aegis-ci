@@ -1,4 +1,4 @@
-name: Deploy AegisCI to Oracle Cloud
+name: AegisCI Verification & Deployment
 
 on:
   push:
@@ -79,6 +79,7 @@ jobs:
   cd-deploy-oracle:
     name: Deploy to Oracle ARM64 VM
     needs: ci-verify
+    if: ${{ vars.ORACLE_DEPLOY_ENABLED == 'true' || github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-latest
     steps:
       - name: Validate deployment secrets
