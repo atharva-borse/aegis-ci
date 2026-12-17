@@ -40,6 +40,7 @@ from agent.self_upgrade import (
     ZIP_EXTRACT_MAX_BYTES,
     ZIP_UPLOAD_MAX_BYTES,
     download_public_github_zipball,
+    fetch_github_repo_to_workspace,
     get_self_upgrade_status,
     safe_extract_repo_zip,
 )
@@ -1531,20 +1532,10 @@ def _launch_healing_run(
             test_file = next(iter(th), "") if len(th) == 1 else ""
             auto_hunt = len(th) == 0
         elif strict_repo_url is not None:
-            fd, tmp_repo_zip_str = tempfile.mkstemp(prefix="aegis_repo_", suffix=".zip")
-            os.close(fd)
-            tmp_repo_zip = Path(tmp_repo_zip_str)
             try:
-                download_public_github_zipball(strict_repo_url, tmp_repo_zip)
-                safe_extract_repo_zip(
-                    tmp_repo_zip,
-                    workspace_dir,
-                    max_uncompressed_bytes=ZIP_EXTRACT_MAX_BYTES,
-                )
+                fetch_github_repo_to_workspace(strict_repo_url, workspace_dir)
             except ValueError as exc:
                 raise HTTPException(status_code=400, detail=str(exc)) from exc
-            finally:
-                tmp_repo_zip.unlink(missing_ok=True)
             is_safe, reason = validate_workspace_files(workspace_dir)
             if not is_safe:
                 raise HTTPException(status_code=400, detail=reason)
