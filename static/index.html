@@ -132,9 +132,9 @@
 <body class="min-h-screen antialiased selection:bg-[#1868DB]/15 selection:text-[#101214]">
   <!-- Sticky Crisp White Enterprise Header -->
   <nav class="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-[#DDDEE1]">
-    <div class="max-w-[1440px] mx-auto pr-4 sm:pr-5 h-14 sm:h-16 flex items-center justify-between gap-3">
+    <div class="max-w-[1440px] mx-auto pr-3 sm:pr-5 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-4">
       <!-- Left Edge Brand Block + Wordmark -->
-      <div class="flex items-center gap-4 sm:gap-6 h-full min-w-0">
+      <div class="flex items-center gap-3 xl:gap-5 h-full min-w-0 flex-1">
         <a href="#top" onclick="switchTab('console')" class="flex items-center gap-2.5 sm:gap-3.5 h-full group shrink-0">
           <div class="w-12 sm:w-16 h-14 sm:h-16 bg-[#1868DB] group-hover:bg-[#0052CC] transition flex items-center justify-center shrink-0">
             <svg class="w-6 h-6 sm:w-7 sm:h-7 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
@@ -142,7 +142,7 @@
               <path d="m9 12 2 2 4-4"/>
             </svg>
           </div>
-          <div class="flex items-center gap-2">
+          <div class="flex items-center gap-2 whitespace-nowrap">
             <span class="w-6 h-6 rounded-md bg-[#FCA700] flex items-center justify-center shadow-xs">
               <svg class="w-3.5 h-3.5 text-[#101214]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
                 <polyline points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
@@ -153,58 +153,58 @@
           </div>
         </a>
 
-        <!-- Primary Navigation Links -->
-        <div class="hidden md:flex items-center gap-1">
-          <button data-tab="console" class="nav-tab px-3 py-1.5 rounded-lg text-[13px] font-semibold transition cursor-pointer bg-[#E9F2FF] text-[#1868DB]">
+        <!-- Primary Navigation Links (xl+ inline; sub-bar handles <1280px cleanly with zero overlap) -->
+        <div class="hidden xl:flex items-center gap-1 min-w-0">
+          <button data-tab="console" class="nav-tab px-2.5 py-1.5 rounded-lg text-[13px] font-semibold transition cursor-pointer whitespace-nowrap shrink-0 bg-[#E9F2FF] text-[#1868DB]">
             Workbench
           </button>
-          <a href="#platform-capabilities" onclick="switchTab('console')" class="px-3 py-1.5 rounded-lg text-[13px] font-medium text-[#292A2E] hover:bg-[#F1F2F4] hover:text-[#101214] transition">
+          <a href="#platform-capabilities" onclick="switchTab('console')" class="px-2.5 py-1.5 rounded-lg text-[13px] font-medium text-[#292A2E] hover:bg-[#F1F2F4] hover:text-[#101214] transition whitespace-nowrap shrink-0">
             Capabilities
           </a>
-          <button data-tab="history" class="nav-tab px-3 py-1.5 rounded-lg text-[13px] font-medium transition cursor-pointer text-[#292A2E] hover:bg-[#F1F2F4] hover:text-[#101214]">
+          <button data-tab="history" class="nav-tab px-2.5 py-1.5 rounded-lg text-[13px] font-medium transition cursor-pointer whitespace-nowrap shrink-0 text-[#292A2E] hover:bg-[#F1F2F4] hover:text-[#101214]">
             My History
           </button>
-          <button data-tab="memory" class="nav-tab px-3 py-1.5 rounded-lg text-[13px] font-medium transition cursor-pointer text-[#292A2E] hover:bg-[#F1F2F4] hover:text-[#101214]">
+          <button data-tab="memory" class="nav-tab px-2.5 py-1.5 rounded-lg text-[13px] font-medium transition cursor-pointer whitespace-nowrap shrink-0 text-[#292A2E] hover:bg-[#F1F2F4] hover:text-[#101214]">
             Fix Memory
           </button>
-          <button data-tab="tickets" class="nav-tab px-3 py-1.5 rounded-lg text-[13px] font-medium transition cursor-pointer text-[#292A2E] hover:bg-[#F1F2F4] hover:text-[#101214]">
+          <button data-tab="tickets" class="nav-tab px-2.5 py-1.5 rounded-lg text-[13px] font-medium transition cursor-pointer whitespace-nowrap shrink-0 text-[#292A2E] hover:bg-[#F1F2F4] hover:text-[#101214]">
             My Tickets
           </button>
-          <button data-tab="upgrade" class="nav-tab px-3 py-1.5 rounded-lg text-[13px] font-medium transition cursor-pointer text-[#292A2E] hover:bg-[#F1F2F4] hover:text-[#101214]">
-            Self-Upgrade Intelligence
+          <button data-tab="upgrade" class="nav-tab px-2.5 py-1.5 rounded-lg text-[13px] font-medium transition cursor-pointer whitespace-nowrap shrink-0 text-[#292A2E] hover:bg-[#F1F2F4] hover:text-[#101214]">
+            Self-Upgrade
           </button>
-          <button data-tab="api" class="nav-tab px-3 py-1.5 rounded-lg text-[13px] font-medium transition cursor-pointer text-[#292A2E] hover:bg-[#F1F2F4] hover:text-[#101214]">
+          <button data-tab="api" class="nav-tab px-2.5 py-1.5 rounded-lg text-[13px] font-medium transition cursor-pointer whitespace-nowrap shrink-0 text-[#292A2E] hover:bg-[#F1F2F4] hover:text-[#101214]">
             API &amp; CLI
           </button>
         </div>
       </div>
 
       <!-- Right Status + Clean Auth Control -->
-      <div class="flex items-center gap-2.5 sm:gap-3 shrink-0">
-        <button id="header-raise-ticket-btn" type="button" onclick="openTicketDrawer()" class="px-3 py-1.5 rounded-full text-xs font-semibold text-[#7F5F01] bg-[#FFF7D6] hover:bg-[#F5CD47]/40 border border-[#F5CD47] transition cursor-pointer">
+      <div class="flex items-center gap-2 sm:gap-2.5 shrink-0">
+        <button id="header-raise-ticket-btn" type="button" onclick="openTicketDrawer()" class="px-3 py-1.5 rounded-full text-xs font-semibold text-[#7F5F01] bg-[#FFF7D6] hover:bg-[#F5CD47]/40 border border-[#F5CD47] transition cursor-pointer whitespace-nowrap shrink-0">
           Raise Ticket
         </button>
-        <div id="health-pill" class="hidden sm:flex items-center gap-2 px-2.5 sm:px-3 py-1 rounded-full text-xs font-medium text-[#1F845A] bg-[#DCFFF1] border border-[#BAF3DB]">
+        <div id="health-pill" class="hidden sm:flex items-center gap-2 px-2.5 sm:px-3 py-1 rounded-full text-xs font-medium text-[#1F845A] bg-[#DCFFF1] border border-[#BAF3DB] whitespace-nowrap shrink-0">
           <span id="health-dot" class="w-2 h-2 rounded-full bg-[#22A06B]"></span>
           <span id="health-text">Operational</span>
         </div>
-        <div class="hidden sm:block h-5 w-px bg-[#DDDEE1]"></div>
-        <div id="auth-nav-slot" class="flex items-center gap-2">
-          <a href="/login" class="px-3.5 py-1.5 rounded-full text-[13px] font-semibold text-[#101214] hover:bg-[#F1F2F4] transition">
+        <div class="hidden sm:block h-5 w-px bg-[#DDDEE1] shrink-0"></div>
+        <div id="auth-nav-slot" class="flex items-center gap-2 shrink-0 whitespace-nowrap">
+          <a href="/login" class="px-3.5 py-1.5 rounded-full text-[13px] font-semibold text-[#101214] hover:bg-[#F1F2F4] transition whitespace-nowrap">
             Sign in
           </a>
         </div>
       </div>
     </div>
 
-    <!-- Clean Mobile Sub-Row Nav (Zero Horizontal Clipping at 390px) -->
-    <div class="flex md:hidden items-center justify-around gap-1 px-3 py-1.5 bg-[#F8F8F8] border-t border-[#EBECF0] overflow-x-auto">
-      <button data-tab="console" class="nav-tab px-2.5 py-1 rounded-full text-xs font-semibold cursor-pointer bg-[#E9F2FF] text-[#1868DB]">Workbench</button>
-      <button data-tab="history" class="nav-tab px-2.5 py-1 rounded-full text-xs font-medium cursor-pointer text-[#292A2E]">History</button>
-      <button data-tab="memory" class="nav-tab px-2.5 py-1 rounded-full text-xs font-medium cursor-pointer text-[#292A2E]">Memory</button>
-      <button data-tab="tickets" class="nav-tab px-2.5 py-1 rounded-full text-xs font-medium cursor-pointer text-[#292A2E]">Tickets</button>
-      <button data-tab="upgrade" class="nav-tab px-2.5 py-1 rounded-full text-xs font-medium cursor-pointer text-[#292A2E]">Upgrade</button>
-      <button data-tab="api" class="nav-tab px-2.5 py-1 rounded-full text-xs font-medium cursor-pointer text-[#292A2E]">API</button>
+    <!-- Clean Tablet/Mobile Sub-Row Nav (Zero Horizontal Collision < 1280px) -->
+    <div class="flex xl:hidden items-center justify-start sm:justify-center gap-1.5 px-3 py-1.5 bg-[#F8F8F8] border-t border-[#EBECF0] overflow-x-auto">
+      <button data-tab="console" class="nav-tab px-2.5 py-1 rounded-full text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0 bg-[#E9F2FF] text-[#1868DB]">Workbench</button>
+      <button data-tab="history" class="nav-tab px-2.5 py-1 rounded-full text-xs font-medium cursor-pointer whitespace-nowrap shrink-0 text-[#292A2E]">History</button>
+      <button data-tab="memory" class="nav-tab px-2.5 py-1 rounded-full text-xs font-medium cursor-pointer whitespace-nowrap shrink-0 text-[#292A2E]">Memory</button>
+      <button data-tab="tickets" class="nav-tab px-2.5 py-1 rounded-full text-xs font-medium cursor-pointer whitespace-nowrap shrink-0 text-[#292A2E]">Tickets</button>
+      <button data-tab="upgrade" class="nav-tab px-2.5 py-1 rounded-full text-xs font-medium cursor-pointer whitespace-nowrap shrink-0 text-[#292A2E]">Self-Upgrade</button>
+      <button data-tab="api" class="nav-tab px-2.5 py-1 rounded-full text-xs font-medium cursor-pointer whitespace-nowrap shrink-0 text-[#292A2E]">API</button>
     </div>
   </nav>
 
@@ -301,17 +301,17 @@
       <div class="relative max-w-[1400px] mx-auto px-4 sm:px-6 space-y-6">
         <!-- Centered Segmented Pill Switcher -->
         <div class="flex justify-center">
-          <div class="inline-flex flex-wrap items-center justify-center gap-1 p-1.5 rounded-full bg-white border border-[#DDDEE1] shadow-sm">
-            <button type="button" data-showcase="workbench" class="showcase-pill px-4 sm:px-5 py-2 rounded-full text-xs sm:text-[13px] font-semibold transition cursor-pointer bg-[#101214] text-white">
+          <div class="inline-flex flex-wrap items-center justify-center gap-1 p-1.5 rounded-3xl sm:rounded-full bg-white border border-[#DDDEE1] shadow-sm max-w-full">
+            <button type="button" data-showcase="workbench" class="showcase-pill px-4 sm:px-5 py-2 rounded-full text-xs sm:text-[13px] font-semibold transition cursor-pointer whitespace-nowrap bg-[#101214] text-white">
               Live Workbench
             </button>
-            <button type="button" data-showcase="pipeline" class="showcase-pill px-4 sm:px-5 py-2 rounded-full text-xs sm:text-[13px] font-semibold transition cursor-pointer text-[#292A2E] hover:text-[#101214] hover:bg-[#F1F2F4]">
+            <button type="button" data-showcase="pipeline" class="showcase-pill px-4 sm:px-5 py-2 rounded-full text-xs sm:text-[13px] font-semibold transition cursor-pointer whitespace-nowrap text-[#292A2E] hover:text-[#101214] hover:bg-[#F1F2F4]">
               7-Stage Pipeline
             </button>
-            <button type="button" data-showcase="critic" class="showcase-pill px-4 sm:px-5 py-2 rounded-full text-xs sm:text-[13px] font-semibold transition cursor-pointer text-[#292A2E] hover:text-[#101214] hover:bg-[#F1F2F4]">
+            <button type="button" data-showcase="critic" class="showcase-pill px-4 sm:px-5 py-2 rounded-full text-xs sm:text-[13px] font-semibold transition cursor-pointer whitespace-nowrap text-[#292A2E] hover:text-[#101214] hover:bg-[#F1F2F4]">
               Adversarial Critic
             </button>
-            <button type="button" data-showcase="isolation" class="showcase-pill px-4 sm:px-5 py-2 rounded-full text-xs sm:text-[13px] font-semibold transition cursor-pointer text-[#292A2E] hover:text-[#101214] hover:bg-[#F1F2F4]">
+            <button type="button" data-showcase="isolation" class="showcase-pill px-4 sm:px-5 py-2 rounded-full text-xs sm:text-[13px] font-semibold transition cursor-pointer whitespace-nowrap text-[#292A2E] hover:text-[#101214] hover:bg-[#F1F2F4]">
               Stack Sandbox
             </button>
           </div>
@@ -1771,12 +1771,12 @@
         const isMobile = btn.classList.contains("px-2.5");
         if (isMobile) {
           btn.className = active
-            ? "nav-tab px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer bg-[#E9F2FF] text-[#1868DB]"
-            : "nav-tab px-2.5 py-1 rounded-md text-xs font-medium cursor-pointer text-[#292A2E]";
+            ? "nav-tab px-2.5 py-1 rounded-full text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0 bg-[#E9F2FF] text-[#1868DB]"
+            : "nav-tab px-2.5 py-1 rounded-full text-xs font-medium cursor-pointer whitespace-nowrap shrink-0 text-[#292A2E]";
         } else {
           btn.className = active
-            ? "nav-tab px-3 py-1.5 rounded-lg text-[13px] font-semibold transition cursor-pointer bg-[#E9F2FF] text-[#1868DB]"
-            : "nav-tab px-3 py-1.5 rounded-lg text-[13px] font-medium transition cursor-pointer text-[#292A2E] hover:bg-[#F1F2F4] hover:text-[#101214]";
+            ? "nav-tab px-2.5 py-1.5 rounded-lg text-[13px] font-semibold transition cursor-pointer whitespace-nowrap shrink-0 bg-[#E9F2FF] text-[#1868DB]"
+            : "nav-tab px-2.5 py-1.5 rounded-lg text-[13px] font-medium transition cursor-pointer whitespace-nowrap shrink-0 text-[#292A2E] hover:bg-[#F1F2F4] hover:text-[#101214]";
         }
       });
       document.getElementById("view-console").classList.toggle("hidden", tabName !== "console");
@@ -1800,16 +1800,16 @@
         if (!res.ok) throw new Error("Health check failed");
         const health = await res.json();
         if (health.paused) {
-          pill.className = "hidden lg:flex items-center gap-2 px-3 py-1 rounded-full text-xs font-medium text-[#7F5F01] bg-[#FFF7D6] border border-[#F5CD47]";
+          pill.className = "hidden sm:flex items-center gap-2 px-2.5 sm:px-3 py-1 rounded-full text-xs font-medium text-[#7F5F01] bg-[#FFF7D6] border border-[#F5CD47] whitespace-nowrap shrink-0";
           dot.className = "w-2 h-2 rounded-full bg-[#FCA700]";
           text.textContent = "Paused";
         } else {
-          pill.className = "hidden lg:flex items-center gap-2 px-3 py-1 rounded-full text-xs font-medium text-[#1F845A] bg-[#DCFFF1] border border-[#BAF3DB]";
+          pill.className = "hidden sm:flex items-center gap-2 px-2.5 sm:px-3 py-1 rounded-full text-xs font-medium text-[#1F845A] bg-[#DCFFF1] border border-[#BAF3DB] whitespace-nowrap shrink-0";
           dot.className = "w-2 h-2 rounded-full bg-[#22A06B]";
           text.textContent = "Operational";
         }
       } catch {
-        pill.className = "hidden lg:flex items-center gap-2 px-3 py-1 rounded-full text-xs font-medium text-[#AE2E24] bg-[#FFECEB] border border-[#F87168]";
+        pill.className = "hidden sm:flex items-center gap-2 px-2.5 sm:px-3 py-1 rounded-full text-xs font-medium text-[#AE2E24] bg-[#FFECEB] border border-[#F87168] whitespace-nowrap shrink-0";
         dot.className = "w-2 h-2 rounded-full bg-[#E2483D]";
         text.textContent = "Offline";
       }
@@ -3057,8 +3057,8 @@
   </script>
 
   <!-- GUIDED 2-STEP TICKET DRAWER MODAL -->
-  <div id="ticket-drawer-modal" class="hidden fixed inset-0 z-50 bg-black/45 backdrop-blur-xs flex items-center justify-center p-4">
-    <div class="bg-white rounded-2xl border border-[#DDDEE1] shadow-2xl w-full max-w-xl max-h-[90vh] overflow-y-auto p-6 space-y-4">
+  <div id="ticket-drawer-modal" class="hidden fixed inset-0 z-50 bg-black/45 backdrop-blur-xs overflow-y-auto p-4 flex items-center justify-center">
+    <div class="my-auto bg-white rounded-2xl border border-[#DDDEE1] shadow-2xl w-full max-w-xl max-h-[90vh] overflow-y-auto p-6 space-y-4">
       <div class="flex items-center justify-between border-b border-[#EBECF0] pb-3">
         <div>
           <h2 class="font-display text-lg font-bold text-[#101214]">Raise Support &amp; Diagnostic Ticket</h2>
