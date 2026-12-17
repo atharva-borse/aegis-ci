@@ -37,6 +37,26 @@ DEFAULT_UPGRADE_RULES = (
         "Critic Calibration Rule",
         "Record speculative out-of-spec edge cases as advisory warnings instead of falsely failing valid patches.",
     ),
+    (
+        "SYNTAX_SURGICAL_REPAIR",
+        "Syntax & AST Pre-Repair Rule",
+        "Parse broken Python modules with AST diagnostics to pinpoint exact line/column syntax errors before patching.",
+    ),
+    (
+        "ASYNC_AND_FIXTURE_RECOVERY",
+        "Async & Plugin Fixture Recovery",
+        "Detect stripped pytest plugin/fixture errors (anyio, asyncio_mode) and automatically recover test execution.",
+    ),
+    (
+        "DEPENDENCY_FALLBACK_SHIM",
+        "Zero-Install Dependency Fallback",
+        "Guide patcher to inject clean try/except ImportError fallbacks when optional third-party libraries are absent.",
+    ),
+    (
+        "MULTI_FILE_BLAST_GUARD",
+        "Cross-Module Blast-Radius Guard",
+        "Coordinate sequential multi-file patching while validating all previously solved sub-suites against regressions.",
+    ),
 )
 
 
@@ -120,6 +140,17 @@ def _connect(db_path: str | Path | None = None) -> sqlite3.Connection:
             summary TEXT NOT NULL,
             status TEXT NOT NULL DEFAULT 'QUEUED',
             created_at TEXT NOT NULL
+        )
+        """
+    )
+    conn.execute(
+        """
+        CREATE VIRTUAL TABLE IF NOT EXISTS failed_patterns_fts USING fts5(
+            error_signature,
+            target_file,
+            failed_approach,
+            failure_reason,
+            recorded_at UNINDEXED
         )
         """
     )
@@ -445,14 +476,85 @@ def get_self_upgrade_status(db_path: str | Path | None = None) -> dict[str, Any]
     total_recoveries = sum(int(t["recovered_count"]) for t in telemetry_rows) + sum(
         int(r["trigger_count"]) for r in rules
     )
+    conn2 = _connect(db_path)
+    try:
+        total_anti = int(
+            conn2.execute("SELECT COUNT(*) FROM failed_patterns_fts").fetchone()[0]
+        )
+    finally:
+        conn2.close()
     return {
         "total_learned_patterns": total_patterns,
+        "total_anti_patterns": total_anti,
         "escalation_to_heal_recoveries": total_recoveries,
+        "model_providers": {
+            "gemini": bool(os.getenv("GEMINI_API_KEY", "").strip()),
+            "claude": bool(os.getenv("ANTHROPIC_API_KEY", "").strip()),
+            "openai": bool(os.getenv("OPENAI_API_KEY", "").strip()),
+        },
         "active_rules": rules,
         "recent_patterns": recent_patterns,
         "failure_telemetry": telemetry_rows,
         "ticket_upgrade_queue": queue_rows,
     }
+
+
+def record_anti_pattern(
+    *,
+    error_signature: str,
+    target_file: str,
+    failed_approach: str,
+    failure_reason: str,
+    db_path: str | Path | None = None,
+) -> None:
+    """Record failed patch attempts in FTS5 so future runs avoid repeating broken approaches."""
+    conn = _connect(db_path)
+    try:
+        conn.execute(
+            """
+            INSERT INTO failed_patterns_fts (
+                error_signature, target_file, failed_approach, failure_reason, recorded_at
+            ) VALUES (?, ?, ?, ?, ?)
+            """,
+            (
+                (error_signature or "TestFailure")[:120],
+                (target_file or "")[:160],
+                (failed_approach or "")[:400],
+                (failure_reason or "")[:500],
+                _utc_now(),
+            ),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def search_anti_patterns(
+    query_text: str,
+    limit: int = 2,
+    db_path: str | Path | None = None,
+) -> list[dict[str, Any]]:
+    """Query failed_patterns_fts for previously failed approaches to avoid repeating."""
+    fts_expr = _sanitize_fts_query(query_text)
+    if not fts_expr:
+        return []
+    conn = _connect(db_path)
+    try:
+        rows = conn.execute(
+            """
+            SELECT error_signature, target_file, failed_approach, failure_reason, recorded_at
+            FROM failed_patterns_fts
+            WHERE failed_patterns_fts MATCH ?
+            ORDER BY bm25(failed_patterns_fts)
+            LIMIT ?
+            """,
+            (fts_expr, limit),
+        ).fetchall()
+    except sqlite3.Error:
+        rows = []
+    finally:
+        conn.close()
+    return [dict(r) for r in rows]
 
 
 def safe_extract_repo_zip(

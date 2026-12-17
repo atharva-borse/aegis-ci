@@ -1,6 +1,7 @@
 import ast
 import difflib
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -10,6 +11,8 @@ import tempfile
 import textwrap
 import threading
 import time
+import urllib.error
+import urllib.request
 from pathlib import Path
 from typing import Any, TypeVar
 
@@ -54,8 +57,10 @@ from agent.user_store import (
 )
 from agent.self_upgrade import (
     classify_and_record_failure,
+    record_anti_pattern,
     record_escalation_recovery,
     record_rule_hit,
+    search_anti_patterns,
     search_learned_patterns,
     upsert_learned_pattern,
 )
@@ -241,6 +246,7 @@ def _run_pytest_once_in_dir(
                 "unrecognized arguments:",
             )
         ):
+            record_rule_hit("ASYNC_AND_FIXTURE_RECOVERY")
             result = _invoke(disable_plugins=False)
             output = (result.stdout + "\n" + result.stderr).strip()
         if result.returncode != 0 and "Failed to import filter module" in output:
@@ -642,8 +648,84 @@ def _call_gemini_structured(
                 if not _is_failover_error(retry_exc)[0]:
                     raise
 
+    # Optional cross-model resilience fallback: Anthropic Claude or OpenAI GPT if keys are configured
+    fallback_obj = _try_cross_model_structured(prompt, schema_cls)
+    if fallback_obj is not None:
+        return fallback_obj
+
     assert last_exc is not None
     raise last_exc
+
+
+def _try_cross_model_structured(prompt: str, schema_cls: type[SchemaT]) -> SchemaT | None:
+    """Optional multi-provider structured fallback (Claude / OpenAI) using stdlib HTTP."""
+    schema_json = json.dumps(schema_cls.model_json_schema())
+    sys_msg = (
+        "Return ONLY valid JSON conforming strictly to this JSON Schema (no markdown fences): "
+        + schema_json
+    )
+
+    anthropic_key = os.getenv("ANTHROPIC_API_KEY", "").strip()
+    if anthropic_key:
+        try:
+            body = json.dumps(
+                {
+                    "model": os.getenv("ANTHROPIC_MODEL", "claude-3-5-sonnet-latest"),
+                    "max_tokens": 4096,
+                    "system": sys_msg,
+                    "messages": [{"role": "user", "content": prompt[:24000]}],
+                }
+            ).encode("utf-8")
+            req = urllib.request.Request(
+                "https://api.anthropic.com/v1/messages",
+                data=body,
+                headers={
+                    "x-api-key": anthropic_key,
+                    "anthropic-version": "2023-06-01",
+                    "content-type": "application/json",
+                },
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=25) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            text = "".join(
+                blk.get("text", "") for blk in data.get("content", []) if blk.get("type") == "text"
+            ).strip()
+            if text:
+                return schema_cls.model_validate_json(text)
+        except Exception:
+            pass
+
+    openai_key = os.getenv("OPENAI_API_KEY", "").strip()
+    if openai_key:
+        try:
+            body = json.dumps(
+                {
+                    "model": os.getenv("OPENAI_MODEL", "gpt-4o-mini"),
+                    "response_format": {"type": "json_object"},
+                    "messages": [
+                        {"role": "system", "content": sys_msg},
+                        {"role": "user", "content": prompt[:24000]},
+                    ],
+                }
+            ).encode("utf-8")
+            req = urllib.request.Request(
+                "https://api.openai.com/v1/chat/completions",
+                data=body,
+                headers={
+                    "Authorization": f"Bearer {openai_key}",
+                    "Content-Type": "application/json",
+                },
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=25) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            text = data["choices"][0]["message"]["content"].strip()
+            if text:
+                return schema_cls.model_validate_json(text)
+        except Exception:
+            pass
+    return None
 
 
 def _require_api_key() -> str:
@@ -1774,6 +1856,20 @@ def patcher_node(state: AgentState) -> dict[str, Any]:
         sim_hits = recall_similar_fixes(error_type=error_type, query_text=query_text, limit=3)
         memory_hits = (fts_hits + sim_hits)[:6]
 
+    if error_type in ("SyntaxError", "IndentationError"):
+        record_rule_hit("SYNTAX_SURGICAL_REPAIR")
+    elif error_type == "ModuleNotFoundError":
+        record_rule_hit("DEPENDENCY_FALLBACK_SHIM")
+
+    anti_hits = search_anti_patterns(query_text, limit=2)
+    anti_section = ""
+    if anti_hits:
+        anti_lines = [
+            f"- Avoid: {a.get('failed_approach', '')} (previously failed: {a.get('failure_reason', '')[:160]})"
+            for a in anti_hits
+        ]
+        anti_section = "\n--- Anti-Patterns to Avoid (previous failed strategies) ---\n" + "\n".join(anti_lines) + "\n"
+
     memory_section = ""
     if memory_hits:
         mem_lines = [
@@ -1785,6 +1881,7 @@ def patcher_node(state: AgentState) -> dict[str, Any]:
             + "\n".join(mem_lines)
             + "\n"
         )
+    memory_section += anti_section
 
     research_section = ""
     research_report = state.get("research_report")
@@ -1984,6 +2081,8 @@ def verifier_node(state: AgentState) -> dict[str, Any]:
     )
 
     if passed:
+        if len(candidate_patches) > 1:
+            record_rule_hit("MULTI_FILE_BLAST_GUARD")
         merged_expl = (
             "\n".join(f"- {item}" for item in updated_explanations)
             if len(candidate_patches) > 1
@@ -2038,6 +2137,12 @@ def verifier_node(state: AgentState) -> dict[str, Any]:
         }
 
     new_retry_count = state.get("retry_count", 0) + 1
+    record_anti_pattern(
+        error_signature=(state.get("triage_report") or {}).get("error_type", "TestFailure"),
+        target_file=target_file,
+        failed_approach=patch.get("explanation", ""),
+        failure_reason=output[-350:],
+    )
     updated_history = list(state.get("patch_history", []))
     updated_history.append(
         {
