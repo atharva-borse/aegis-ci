@@ -1,10 +1,13 @@
 # AegisCI — Autonomous CI/CD Failure Healer
 
+[![Live Demo on Render](https://img.shields.io/badge/Live%20Demo-Render-1868DB?logo=render&logoColor=white)](https://autonomous-ci-healer.onrender.com)
+[![CI Guardrails](https://github.com/atharva-borse/aegis-ci/actions/workflows/deploy-oracle.yml/badge.svg)](https://github.com/atharva-borse/aegis-ci/actions/workflows/deploy-oracle.yml)
 [![Python 3.12+](https://img.shields.io/badge/Python-3.12%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-Live%20SSE-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![Zero-Trust Critic](https://img.shields.io/badge/Verification-SHA--256%20%2B%20Adversarial%20Critic-6366F1)](#zero-trust-verification--confidence-rubric)
 [![Multi-Tenant SQLite](https://img.shields.io/badge/Isolation-Per--User%20SQLite%20WAL-10B981)](#multi-tenant-authentication--isolated-history)
-[![Docker & Oracle CI/CD](https://img.shields.io/badge/Deploy-Docker%20%7C%20Caddy%20%7C%20OCI-2496ED?logo=docker&logoColor=white)](#cloud--production-deployment)
+
+> **Try it live:** **[https://autonomous-ci-healer.onrender.com](https://autonomous-ci-healer.onrender.com)** · [Sign in (`/login`)](https://autonomous-ci-healer.onrender.com/login) · [API Docs (`/docs`)](https://autonomous-ci-healer.onrender.com/docs)
 
 **Paste Python snippets, drop multi-file folders or `.zip` archives up to 250 MB, or point to any public GitHub repository — AegisCI hunts cross-file root causes, synthesizes adversarial boundary tests, verifies SHA-256 test integrity, and pauses for Human-in-the-Loop approval before a single line ships.**
 
@@ -378,6 +381,5 @@ Open `http://127.0.0.1:8000` (or sign in at `http://127.0.0.1:8000/login`):
   ```powershell
   .\deploy.ps1 -ServerIp <ORACLE_PUBLIC_IP>
   ```
-- **GitHub Actions CI/CD (`.github/workflows/deploy-oracle.yml`)**:
-  Every push to `main` runs `python -m compileall` and deterministic AST/SHA-256 guardrail assertions (`ci-verify`) before SSH-deploying to Oracle ARM64 (`cd-deploy-oracle`) and verifying `https://${AEGIS_DOMAIN}/api/health` returns `200`.
-- **Render Blueprint (`render.yaml`)**: Pre-configured non-root Docker deploy on Render free tier using `healthCheckPath: /api/health`.
+- **Render Deployment (Live):** Pre-configured non-root Docker deploy via [`render.yaml`](render.yaml) (`healthCheckPath: /api/health`, live at [https://autonomous-ci-healer.onrender.com](https://autonomous-ci-healer.onrender.com)); add `GEMINI_API_KEY`, `SESSION_SECRET`, `GOOGLE_CLIENT_ID`, and `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` in Render Environment Variables for full production OAuth.
+- **GitHub Actions CI/CD (`.github/workflows/deploy-oracle.yml`):** Every push to `main` runs `python -m compileall` and deterministic AST/SHA-256 guardrail assertions (`ci-verify`) cleanly. Optional Oracle Cloud SSH deployment (`cd-deploy-oracle`) runs when triggered via `workflow_dispatch` or when repository variable `ORACLE_DEPLOY_ENABLED` is `'true'`.
