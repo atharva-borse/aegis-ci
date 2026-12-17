@@ -1162,26 +1162,34 @@
     </div>
   </section>
 
-  <!-- TAB 4: MY TICKETS -->
+  <!-- TAB 4: MY TICKETS & ADMIN INBOX -->
   <section id="view-tickets" class="hidden max-w-[1320px] mx-auto px-5 py-8 space-y-5">
     <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
       <div>
-        <h1 class="font-display text-2xl font-bold text-[#101214]">My Support &amp; Diagnostic Tickets</h1>
+        <h1 class="font-display text-2xl font-bold text-[#101214]">Support &amp; Diagnostic Tickets</h1>
         <p class="text-xs text-[#505258] mt-1">
-          Tenant-scoped incident tickets with automated root-cause hints and captured trace tails.
+          View your tenant tickets or switch to the Admin Inbox to inspect all user submissions, traces, and screenshots.
         </p>
       </div>
-      <div class="flex items-center gap-2">
+      <div class="flex flex-wrap items-center gap-2">
+        <div class="inline-flex rounded-full bg-[#F1F2F4] p-0.5 border border-[#DDDEE1]">
+          <button id="tickets-subtab-user" type="button" onclick="setTicketsScope('user')" class="px-3.5 py-1.5 rounded-full text-xs font-semibold bg-white text-[#101214] shadow-xs cursor-pointer">
+            My Tickets
+          </button>
+          <button id="tickets-subtab-admin" type="button" onclick="setTicketsScope('admin')" class="px-3.5 py-1.5 rounded-full text-xs font-semibold text-[#505258] hover:text-[#101214] cursor-pointer">
+            Admin Inbox (All Users)
+          </button>
+        </div>
         <button type="button" onclick="openTicketDrawer()" class="px-4 py-2 rounded-full bg-[#1868DB] hover:bg-[#0052CC] text-xs font-semibold text-white transition cursor-pointer">
           + New Ticket
         </button>
-        <button id="refresh-tickets-btn" type="button" onclick="loadUserTickets()" class="px-4 py-2 rounded-full bg-white hover:bg-[#F1F2F4] text-xs font-semibold text-[#101214] border border-[#DDDEE1] transition cursor-pointer">
+        <button id="refresh-tickets-btn" type="button" onclick="refreshCurrentTicketsView()" class="px-4 py-2 rounded-full bg-white hover:bg-[#F1F2F4] text-xs font-semibold text-[#101214] border border-[#DDDEE1] transition cursor-pointer">
           Refresh
         </button>
       </div>
     </div>
 
-    <div class="atlassian-card rounded-2xl overflow-hidden">
+    <div id="user-tickets-panel" class="atlassian-card rounded-2xl overflow-hidden">
       <div class="overflow-x-auto">
         <table class="w-full text-left border-collapse">
           <thead>
@@ -1200,6 +1208,56 @@
         </table>
       </div>
     </div>
+
+    <div id="admin-tickets-panel" class="hidden space-y-4">
+      <div id="admin-auth-banner" class="hidden atlassian-card rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[#FFFDF5] border-[#F5CD47]">
+        <div class="text-xs text-[#7F5F01]">
+          <div class="font-bold">Admin Authentication Required</div>
+          <div id="admin-auth-msg" class="mt-0.5">Sign in with your GitHub owner account (<code class="font-mono">atharva-borse</code>), or enter your configured <code class="font-mono">AEGIS_ADMIN_KEY</code>.</div>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <a href="/login" class="px-3.5 py-1.5 rounded-full bg-[#101214] text-white text-xs font-semibold">Sign in</a>
+          <input id="admin-key-input" type="password" placeholder="Admin Passkey (optional)" class="bg-white border border-[#8590A2] rounded-full px-3 py-1.5 text-xs w-44" />
+          <button type="button" onclick="unlockAdminInbox()" class="px-4 py-1.5 rounded-full bg-[#1868DB] text-white text-xs font-semibold cursor-pointer">Unlock</button>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <div class="atlassian-card rounded-2xl p-4"><div class="text-[10px] font-mono uppercase text-[#505258]">Total All Users</div><div id="adm-cnt-total" class="font-display text-2xl font-bold text-[#101214] mt-1">0</div></div>
+        <div class="atlassian-card rounded-2xl p-4"><div class="text-[10px] font-mono uppercase text-[#505258]">Open</div><div id="adm-cnt-open" class="font-display text-2xl font-bold text-[#7F5F01] mt-1">0</div></div>
+        <div class="atlassian-card rounded-2xl p-4"><div class="text-[10px] font-mono uppercase text-[#505258]">Auto-Triaged</div><div id="adm-cnt-auto" class="font-display text-2xl font-bold text-[#1868DB] mt-1">0</div></div>
+        <div class="atlassian-card rounded-2xl p-4"><div class="text-[10px] font-mono uppercase text-[#505258]">Resolved</div><div id="adm-cnt-resolved" class="font-display text-2xl font-bold text-[#1F845A] mt-1">0</div></div>
+      </div>
+
+      <div class="atlassian-card rounded-2xl overflow-hidden">
+        <div class="px-4 py-2.5 bg-[#F8F8F8] border-b border-[#DDDEE1] flex items-center justify-between flex-wrap gap-2">
+          <span class="text-xs font-bold uppercase tracking-wider text-[#505258]">All Submitted User Tickets</span>
+          <select id="admin-status-filter" onchange="loadAdminTickets()" class="bg-white border border-[#DDDEE1] rounded-lg px-2.5 py-1 text-xs">
+            <option value="">All Statuses</option>
+            <option value="OPEN">OPEN</option>
+            <option value="AUTO-TRIAGED">AUTO-TRIAGED</option>
+            <option value="RESOLVED">RESOLVED</option>
+          </select>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="border-b border-[#DDDEE1] bg-white text-[11px] font-mono uppercase tracking-wider text-[#505258]">
+                <th class="py-3 px-4">Ticket / User</th>
+                <th class="py-3 px-4">Category &amp; Answers</th>
+                <th class="py-3 px-4">Description, Files &amp; Trace</th>
+                <th class="py-3 px-4">Screenshot</th>
+                <th class="py-3 px-4">Status</th>
+                <th class="py-3 px-4">Admin Action</th>
+              </tr>
+            </thead>
+            <tbody id="admin-tickets-body" class="divide-y divide-[#EBECF0] text-xs">
+              <tr><td colspan="6" class="py-10 px-4 text-center text-[#505258]">Open Admin Inbox to load all tickets.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
   </section>
 
   <!-- TAB 5: SELF-UPGRADE INTELLIGENCE -->
@@ -1216,10 +1274,14 @@
       </button>
     </div>
 
-    <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+    <div class="grid grid-cols-1 sm:grid-cols-4 gap-4">
       <div class="atlassian-card rounded-2xl p-5 space-y-1">
         <div class="text-[11px] font-mono uppercase tracking-wider text-[#505258]">Learned FTS5 Patterns</div>
         <div id="su-total-patterns" class="font-display text-3xl font-bold text-[#1868DB]">0</div>
+      </div>
+      <div class="atlassian-card rounded-2xl p-5 space-y-1">
+        <div class="text-[11px] font-mono uppercase tracking-wider text-[#505258]">Anti-Patterns Avoided</div>
+        <div id="su-anti-patterns" class="font-display text-3xl font-bold text-[#6E5DC6]">0</div>
       </div>
       <div class="atlassian-card rounded-2xl p-5 space-y-1">
         <div class="text-[11px] font-mono uppercase tracking-wider text-[#505258]">Escalation-to-Heal Recoveries</div>
@@ -1229,6 +1291,11 @@
         <div class="text-[11px] font-mono uppercase tracking-wider text-[#505258]">Ticket-Driven Queue</div>
         <div id="su-queue-count" class="font-display text-3xl font-bold text-[#7F5F01]">0</div>
       </div>
+    </div>
+
+    <div class="atlassian-card rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+      <div class="text-xs font-bold uppercase tracking-wider text-[#505258]">Cross-Model Reasoning Router (Structured Fallback)</div>
+      <div id="su-model-pills" class="flex flex-wrap items-center gap-2 text-xs font-mono"></div>
     </div>
 
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
@@ -2642,9 +2709,112 @@
     setInterval(checkHealth, 15000);
     loadScenarios();
     loadMemoryBank();
+    if (window.location.pathname === "/admin" || new URLSearchParams(window.location.search).get("tab") === "admin") {
+      switchTab("tickets");
+      setTimeout(() => setTicketsScope("admin"), 50);
+    }
 
-    // Ticket Drawer + My Tickets + Self-Upgrade Intelligence
+    // Ticket Drawer + My Tickets + Admin Inbox + Self-Upgrade Intelligence
     let ticketScreenshotFile = null;
+    let ticketsScope = "user";
+    let adminKeyCache = sessionStorage.getItem("aegis_admin_key") || "";
+
+    function adminHeaders(extra = {}) {
+      const h = apiHeaders(extra);
+      if (adminKeyCache) h["X-Aegis-Admin-Key"] = adminKeyCache;
+      return h;
+    }
+
+    function setTicketsScope(scope) {
+      ticketsScope = scope;
+      const isAdm = scope === "admin";
+      document.getElementById("tickets-subtab-user").className = !isAdm
+        ? "px-3.5 py-1.5 rounded-full text-xs font-semibold bg-white text-[#101214] shadow-xs cursor-pointer"
+        : "px-3.5 py-1.5 rounded-full text-xs font-semibold text-[#505258] hover:text-[#101214] cursor-pointer";
+      document.getElementById("tickets-subtab-admin").className = isAdm
+        ? "px-3.5 py-1.5 rounded-full text-xs font-semibold bg-white text-[#1868DB] shadow-xs cursor-pointer"
+        : "px-3.5 py-1.5 rounded-full text-xs font-semibold text-[#505258] hover:text-[#101214] cursor-pointer";
+      document.getElementById("user-tickets-panel").classList.toggle("hidden", isAdm);
+      document.getElementById("admin-tickets-panel").classList.toggle("hidden", !isAdm);
+      if (isAdm) loadAdminTickets();
+      else loadUserTickets();
+    }
+
+    function refreshCurrentTicketsView() {
+      if (ticketsScope === "admin") loadAdminTickets();
+      else loadUserTickets();
+    }
+
+    function unlockAdminInbox() {
+      const val = (document.getElementById("admin-key-input")?.value || "").trim();
+      if (val) {
+        adminKeyCache = val;
+        sessionStorage.setItem("aegis_admin_key", val);
+      }
+      loadAdminTickets();
+    }
+
+    async function loadAdminTickets() {
+      const tbody = document.getElementById("admin-tickets-body");
+      const banner = document.getElementById("admin-auth-banner");
+      if (!tbody) return;
+      const st = document.getElementById("admin-status-filter")?.value || "";
+      const qs = st ? `?status=${encodeURIComponent(st)}` : "";
+      try {
+        const res = await fetch(`/api/admin/tickets${qs}`, { headers: adminHeaders({}) });
+        const data = await res.json();
+        if (res.status === 403 || res.status === 401) {
+          banner.classList.remove("hidden");
+          document.getElementById("admin-auth-msg").textContent = data.detail || "Admin sign-in or key required.";
+          tbody.innerHTML = '<tr><td colspan="6" class="py-10 px-4 text-center text-[#505258]">Sign in as an authorized admin above or enter your Admin Key to inspect all user tickets.</td></tr>';
+          return;
+        }
+        if (!res.ok) throw new Error(data.detail || `Error (${res.status})`);
+        banner.classList.add("hidden");
+        const c = data.counts || {};
+        document.getElementById("adm-cnt-total").textContent = c.total ?? 0;
+        document.getElementById("adm-cnt-open").textContent = c.open ?? 0;
+        document.getElementById("adm-cnt-auto").textContent = c.auto_triaged ?? 0;
+        document.getElementById("adm-cnt-resolved").textContent = c.resolved ?? 0;
+        const items = data.tickets || [];
+        if (!items.length) {
+          tbody.innerHTML = '<tr><td colspan="6" class="py-10 px-4 text-center text-[#505258]">No tickets submitted yet across any tenant.</td></tr>';
+          return;
+        }
+        tbody.innerHTML = items.map((t) => {
+          const badgeCls = t.status === "RESOLVED"
+            ? "bg-[#DCFFF1] text-[#1F845A] border-[#BAF3DB]"
+            : t.status === "AUTO-TRIAGED"
+              ? "bg-[#E9F2FF] text-[#1868DB] border-[#CCE0FF]"
+              : "bg-[#FFF7D6] text-[#7F5F01] border-[#F5CD47]";
+          const rawUrl = t.admin_screenshot_url || t.screenshot_url;
+          const shotSrc = adminKeyCache && rawUrl ? `${rawUrl}?admin_key=${encodeURIComponent(adminKeyCache)}` : rawUrl;
+          const shotHtml = t.has_screenshot
+            ? `<a href="${escapeHtml(shotSrc)}" target="_blank" rel="noopener noreferrer"><img src="${escapeHtml(shotSrc)}" alt="Screenshot" class="w-20 h-12 object-cover rounded border border-[#DDDEE1]" /></a>`
+            : '<span class="text-[#505258]">None</span>';
+          const actionBtn = t.status !== "RESOLVED"
+            ? `<button type="button" onclick="resolveAdminTicket('${escapeHtml(t.ticket_id)}')" class="px-3 py-1 rounded-full bg-[#1F845A] hover:bg-[#216E4E] text-[11px] font-semibold text-white cursor-pointer">Mark Resolved</button>`
+            : '<span class="text-[11px] text-[#505258]">Resolved</span>';
+          const filesStr = (t.running_files || []).join(", ") || "None";
+          const traceHtml = t.trace_tail
+            ? `<details class="mt-1"><summary class="cursor-pointer text-[11px] text-[#1868DB] font-mono">Trace Tail</summary><pre class="mt-1 p-2 rounded bg-[#101214] text-slate-200 text-[10px] max-w-md max-h-28 overflow-auto whitespace-pre-wrap">${escapeHtml(t.trace_tail)}</pre></details>`
+            : "";
+          return `<tr class="hover:bg-[#F8F8F8] align-top"><td class="py-3 px-4"><div class="font-mono font-semibold text-[#101214]">${escapeHtml(t.ticket_id)}</div><div class="text-[11px] font-mono text-[#505258]">${escapeHtml(t.user_id)}</div><div class="text-[10px] text-[#6B6E76]">${escapeHtml((t.created_at || "").slice(0, 19).replace("T", " "))}</div></td><td class="py-3 px-4"><div class="font-semibold text-[#101214]">${escapeHtml(t.category)}</div><div class="text-[11px] text-[#505258]">Demo worked: ${escapeHtml(t.demo_worked)}</div><div class="text-[11px] text-[#505258]">Tests: ${escapeHtml(t.has_pytest_asserts)}</div></td><td class="py-3 px-4 max-w-md"><div class="text-[#101214]">${escapeHtml(t.description)}</div><div class="text-[11px] text-[#1F845A] mt-1">${escapeHtml(t.auto_diagnosis)}</div><div class="text-[10px] font-mono text-[#505258] mt-1">Files: ${escapeHtml(filesStr)}</div>${traceHtml}</td><td class="py-3 px-4">${shotHtml}</td><td class="py-3 px-4"><span class="px-2.5 py-0.5 rounded-full text-[11px] font-mono font-semibold border ${badgeCls}">${escapeHtml(t.status)}</span></td><td class="py-3 px-4">${actionBtn}</td></tr>`;
+        }).join("");
+      } catch (err) {
+        tbody.innerHTML = `<tr><td colspan="6" class="py-8 px-4 text-center text-[#AE2E24]">Failed to load Admin Inbox: ${escapeHtml(err.message)}</td></tr>`;
+      }
+    }
+
+    async function resolveAdminTicket(ticketId) {
+      await fetch(`/api/admin/tickets/${encodeURIComponent(ticketId)}/resolve`, {
+        method: "POST",
+        headers: adminHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({ resolution_note: "Resolved by AegisCI Admin." }),
+      });
+      loadAdminTickets();
+      loadSelfUpgradeStatus();
+    }
 
     function _collectRunningFiles() {
       if (attachedFiles && attachedFiles.length) {
@@ -2808,8 +2978,19 @@
         const res = await fetch("/api/self-upgrade/status", { headers: apiHeaders({}) });
         const data = await res.json();
         document.getElementById("su-total-patterns").textContent = data.total_learned_patterns ?? 0;
+        const antiEl = document.getElementById("su-anti-patterns");
+        if (antiEl) antiEl.textContent = data.total_anti_patterns ?? 0;
         document.getElementById("su-recoveries").textContent = data.escalation_to_heal_recoveries ?? 0;
         document.getElementById("su-queue-count").textContent = (data.ticket_upgrade_queue || []).length;
+
+        const mp = data.model_providers || {};
+        const mpEl = document.getElementById("su-model-pills");
+        if (mpEl) {
+          const pill = (label, active) => active
+            ? `<span class="px-2.5 py-1 rounded-full bg-[#DCFFF1] text-[#1F845A] border border-[#BAF3DB]">${label}: Active</span>`
+            : `<span class="px-2.5 py-1 rounded-full bg-[#F1F2F4] text-[#505258] border border-[#DDDEE1]">${label}: Standby (add API key)</span>`;
+          mpEl.innerHTML = pill("Gemini", mp.gemini) + pill("Claude", mp.claude) + pill("OpenAI GPT", mp.openai);
+        }
 
         const rulesEl = document.getElementById("su-rules-list");
         rulesEl.innerHTML = (data.active_rules || []).map((r) => `
