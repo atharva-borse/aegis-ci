@@ -31,6 +31,7 @@ from agent.benchmarks import (
     normalize_repo_slug,
     upsert_github_benchmark,
 )
+from agent.repo_catalog import HACKATHON_REPO_CATALOG
 from agent.engine import Command
 from agent.env_manager import is_dep_install_allowed
 from agent.graph import open_compiled_graph
@@ -1405,6 +1406,11 @@ def health_check() -> dict[str, Any]:
 @app.get("/api/memory")
 def get_memory() -> dict[str, list[dict[str, Any]]]:
     return {"fixes": list_learned_fixes()}
+
+
+@app.get("/api/repos/catalog")
+def get_repo_catalog() -> dict[str, Any]:
+    return {"total": len(HACKATHON_REPO_CATALOG), "repositories": HACKATHON_REPO_CATALOG}
 
 
 @app.get("/api/benchmarks/github")
