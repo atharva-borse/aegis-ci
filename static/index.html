@@ -149,31 +149,31 @@
               </svg>
             </span>
             <span class="font-display text-[17px] font-bold tracking-tight text-[#101214]">AegisCI</span>
-            <span class="hidden sm:inline-flex px-2 py-0.5 rounded-full bg-[#F1F2F4] border border-[#DDDEE1] text-[10px] font-mono font-medium text-[#505258]">v1.0</span>
+            <span class="hidden 2xl:inline-flex px-2 py-0.5 rounded-full bg-[#F1F2F4] border border-[#DDDEE1] text-[10px] font-mono font-medium text-[#505258]">v1.0</span>
           </div>
         </a>
 
         <!-- Primary Navigation Links (xl+ inline; sub-bar handles <1280px cleanly with zero overlap) -->
-        <div class="hidden xl:flex items-center gap-1 min-w-0">
-          <button data-tab="console" class="nav-tab px-2.5 py-1.5 rounded-lg text-[13px] font-semibold transition cursor-pointer whitespace-nowrap shrink-0 bg-[#E9F2FF] text-[#1868DB]">
+        <div class="hidden xl:flex items-center gap-0.5 min-w-0">
+          <button data-tab="console" class="nav-tab px-2 py-1.5 rounded-lg text-[12.5px] font-semibold transition cursor-pointer whitespace-nowrap shrink-0 bg-[#E9F2FF] text-[#1868DB]">
             Workbench
           </button>
-          <a href="#platform-capabilities" onclick="switchTab('console')" class="px-2.5 py-1.5 rounded-lg text-[13px] font-medium text-[#292A2E] hover:bg-[#F1F2F4] hover:text-[#101214] transition whitespace-nowrap shrink-0">
+          <a href="#platform-capabilities" onclick="switchTab('console')" class="px-2 py-1.5 rounded-lg text-[12.5px] font-medium text-[#292A2E] hover:bg-[#F1F2F4] hover:text-[#101214] transition whitespace-nowrap shrink-0">
             Capabilities
           </a>
-          <button data-tab="history" class="nav-tab px-2.5 py-1.5 rounded-lg text-[13px] font-medium transition cursor-pointer whitespace-nowrap shrink-0 text-[#292A2E] hover:bg-[#F1F2F4] hover:text-[#101214]">
+          <button data-tab="history" class="nav-tab px-2 py-1.5 rounded-lg text-[12.5px] font-medium transition cursor-pointer whitespace-nowrap shrink-0 text-[#292A2E] hover:bg-[#F1F2F4] hover:text-[#101214]">
             My History
           </button>
-          <button data-tab="memory" class="nav-tab px-2.5 py-1.5 rounded-lg text-[13px] font-medium transition cursor-pointer whitespace-nowrap shrink-0 text-[#292A2E] hover:bg-[#F1F2F4] hover:text-[#101214]">
+          <button data-tab="memory" class="nav-tab px-2 py-1.5 rounded-lg text-[12.5px] font-medium transition cursor-pointer whitespace-nowrap shrink-0 text-[#292A2E] hover:bg-[#F1F2F4] hover:text-[#101214]">
             Fix Memory
           </button>
-          <button data-tab="tickets" class="nav-tab px-2.5 py-1.5 rounded-lg text-[13px] font-medium transition cursor-pointer whitespace-nowrap shrink-0 text-[#292A2E] hover:bg-[#F1F2F4] hover:text-[#101214]">
+          <button data-tab="tickets" class="nav-tab px-2 py-1.5 rounded-lg text-[12.5px] font-medium transition cursor-pointer whitespace-nowrap shrink-0 text-[#292A2E] hover:bg-[#F1F2F4] hover:text-[#101214]">
             My Tickets
           </button>
-          <button data-tab="upgrade" class="nav-tab px-2.5 py-1.5 rounded-lg text-[13px] font-medium transition cursor-pointer whitespace-nowrap shrink-0 text-[#292A2E] hover:bg-[#F1F2F4] hover:text-[#101214]">
+          <button data-tab="upgrade" class="nav-tab px-2 py-1.5 rounded-lg text-[12.5px] font-medium transition cursor-pointer whitespace-nowrap shrink-0 text-[#292A2E] hover:bg-[#F1F2F4] hover:text-[#101214]">
             Self-Upgrade
           </button>
-          <button data-tab="api" class="nav-tab px-2.5 py-1.5 rounded-lg text-[13px] font-medium transition cursor-pointer whitespace-nowrap shrink-0 text-[#292A2E] hover:bg-[#F1F2F4] hover:text-[#101214]">
+          <button data-tab="api" class="nav-tab px-2 py-1.5 rounded-lg text-[12.5px] font-medium transition cursor-pointer whitespace-nowrap shrink-0 text-[#292A2E] hover:bg-[#F1F2F4] hover:text-[#101214]">
             API &amp; CLI
           </button>
         </div>
@@ -448,7 +448,7 @@
                     <input id="github-url-input" type="url" placeholder="https://github.com/owner/repo" class="w-full bg-white border border-[#8590A2] rounded-xl px-3.5 py-2.5 text-xs font-mono text-[#101214] placeholder-[#6B6E76] focus:outline-none focus:border-[#1868DB] focus:ring-2 focus:ring-[#1868DB]/20" />
                   </div>
                   <p class="text-[11px] text-[#505258] leading-relaxed">
-                    Downloads the public GitHub zipball safely (15 MB cap), applies AST &amp; zip-slip validation, synthesizes missing starter pytest checks if needed, and verifies patches with SHA-256 guards.
+                    Streams public GitHub repositories up to 120 MB (with automatic Sparse Python Tree mode for massive monorepos like LangChain), applies AST &amp; zip-slip checks, and runs under a fast 85s healing budget.
                   </p>
                 </div>
 
@@ -1775,8 +1775,8 @@
             : "nav-tab px-2.5 py-1 rounded-full text-xs font-medium cursor-pointer whitespace-nowrap shrink-0 text-[#292A2E]";
         } else {
           btn.className = active
-            ? "nav-tab px-2.5 py-1.5 rounded-lg text-[13px] font-semibold transition cursor-pointer whitespace-nowrap shrink-0 bg-[#E9F2FF] text-[#1868DB]"
-            : "nav-tab px-2.5 py-1.5 rounded-lg text-[13px] font-medium transition cursor-pointer whitespace-nowrap shrink-0 text-[#292A2E] hover:bg-[#F1F2F4] hover:text-[#101214]";
+            ? "nav-tab px-2 py-1.5 rounded-lg text-[12.5px] font-semibold transition cursor-pointer whitespace-nowrap shrink-0 bg-[#E9F2FF] text-[#1868DB]"
+            : "nav-tab px-2 py-1.5 rounded-lg text-[12.5px] font-medium transition cursor-pointer whitespace-nowrap shrink-0 text-[#292A2E] hover:bg-[#F1F2F4] hover:text-[#101214]";
         }
       });
       document.getElementById("view-console").classList.toggle("hidden", tabName !== "console");
