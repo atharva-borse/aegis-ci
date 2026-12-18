@@ -2458,6 +2458,7 @@
       } catch (err) {
         clearColdStartTimer();
         setStatus("ERROR");
+        renderStepper([{ node: "triage", status: "FAILED" }], "triage", "ERROR");
         runBtn.disabled = false;
         traceListEl.innerHTML = `<div class="p-4 rounded-xl bg-[#FFECEB] border border-[#F87168] text-xs text-[#AE2E24]">${escapeHtml(err.message)}</div>`;
       }
@@ -2587,7 +2588,7 @@
           finalBadge.textContent = "APPLIED";
           finalBadge.className = "px-3 py-0.5 rounded-full text-[11px] font-mono font-semibold border bg-[#EFFFD6] text-[#1F845A] border-[#BAF3DB]";
           const dl = data.downloads || {};
-          finalOutput.innerHTML = `Status: APPLIED | Critic Score: ${data.critic_score ?? "N/A"}/100 | SHA-256 Verified: ${Boolean(data.sha256_verified)} | Learned Pattern: ${escapeHtml(data.learned_pattern_id || "N/A")}\n\n<a href="${escapeHtml(dl.patch_url || "#")}" class="underline text-[#1868DB] mr-3">Download .patch</a><a href="${escapeHtml(dl.zip_url || "#")}" class="underline text-[#1868DB] mr-3">Download .zip</a><a href="${escapeHtml(dl.report_url || "#")}" class="underline text-[#1868DB]">Download Report</a>`;
+          finalOutput.innerHTML = `Status: APPLIED | Critic Score: ${data.critic_score ?? "N/A"}/100 | SHA-256 Verified: ${Boolean(data.sha256_verified)} | Learned Pattern: ${escapeHtml(data.learned_pattern_id || "N/A")}\n\n<a href="${escapeHtml(dl.patch_url || "#")}" class="underline font-semibold text-[#79B8FF] hover:text-white mr-4">Download .patch</a><a href="${escapeHtml(dl.zip_url || "#")}" class="underline font-semibold text-[#79B8FF] hover:text-white mr-4">Download .zip</a><a href="${escapeHtml(dl.report_url || "#")}" class="underline font-semibold text-[#79B8FF] hover:text-white">Download Report</a>`;
           finalPanel.classList.remove("hidden");
           runBtn.disabled = false;
           loadMemoryBank();
@@ -3053,13 +3054,24 @@
               ? "bg-[#E9F2FF] text-[#1868DB] border-[#CCE0FF]"
               : "bg-[#FFF7D6] text-[#7F5F01] border-[#F5CD47]";
           const shotHtml = t.has_screenshot
-            ? `<a href="${escapeHtml(t.screenshot_url)}" target="_blank" rel="noopener noreferrer"><img src="${escapeHtml(t.screenshot_url)}" alt="Ticket screenshot" class="w-16 h-10 object-cover rounded border border-[#DDDEE1]" /></a>`
+            ? `<button type="button" data-auth-shot-open="${escapeHtml(t.screenshot_url)}" class="cursor-pointer rounded border border-[#DDDEE1] overflow-hidden inline-block"><img data-auth-shot="${escapeHtml(t.screenshot_url)}" alt="Ticket screenshot" class="w-16 h-10 object-cover bg-[#F1F2F4]" /></button>`
             : '<span class="text-[#505258]">None</span>';
           const actionBtn = t.status !== "RESOLVED"
             ? `<button type="button" onclick="resolveSupportTicket('${escapeHtml(t.ticket_id)}')" class="px-2.5 py-1 rounded-full bg-[#DCFFF1] hover:bg-[#BAF3DB] text-[11px] font-semibold text-[#1F845A] border border-[#BAF3DB] cursor-pointer">Resolve</button>`
             : '<span class="text-[11px] text-[#505258]">Closed</span>';
           return `<tr class="hover:bg-[#F8F8F8]"><td class="py-3 px-4 font-mono font-semibold text-[#101214]">${escapeHtml(t.ticket_id)}</td><td class="py-3 px-4"><div class="font-semibold text-[#101214]">${escapeHtml(t.category)}</div><div class="text-[11px] font-mono text-[#505258]">${escapeHtml(t.failed_stage || "console")}</div></td><td class="py-3 px-4 max-w-md text-[#292A2E]">${escapeHtml(t.auto_diagnosis || t.description)}</td><td class="py-3 px-4">${shotHtml}</td><td class="py-3 px-4"><span class="px-2.5 py-0.5 rounded-full text-[11px] font-mono font-semibold border ${badgeCls}">${escapeHtml(t.status)}</span></td><td class="py-3 px-4">${actionBtn}</td></tr>`;
         }).join("");
+        tbody.querySelectorAll("img[data-auth-shot]").forEach(async (img) => {
+          try {
+            const r = await fetch(img.dataset.authShot, { headers: apiHeaders({}) });
+            if (r.ok) {
+              const objUrl = URL.createObjectURL(await r.blob());
+              img.src = objUrl;
+              const btn = img.closest("[data-auth-shot-open]");
+              if (btn) btn.addEventListener("click", () => window.open(objUrl, "_blank", "noopener,noreferrer"));
+            }
+          } catch (_) {}
+        });
       } catch (err) {
         tbody.innerHTML = `<tr><td colspan="6" class="py-8 px-4 text-center text-[#AE2E24]">Failed to load tickets: ${escapeHtml(err.message)}</td></tr>`;
       }
