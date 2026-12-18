@@ -2541,12 +2541,63 @@
       if (!currentThreadId || currentStatus !== "PAUSED_FOR_APPROVAL") return;
       approveBtn.disabled = true;
       rejectBtn.disabled = true;
+      const origApproveText = approveBtn.textContent;
+      if (decision === "approve") {
+        approveBtn.textContent = "Applying & Verifying...";
+      }
       setStatus("RUNNING");
-      await fetch(`/api/runs/${currentThreadId}/decision`, {
-        method: "POST",
-        headers: apiHeaders({ "Content-Type": "application/json" }),
-        body: JSON.stringify({ decision }),
-      });
+      const endpoint = decision === "approve" ? "approve" : "reject";
+      try {
+        const resp = await fetch(`/api/runs/${currentThreadId}/${endpoint}`, {
+          method: "POST",
+          headers: apiHeaders({ "Content-Type": "application/json" }),
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok) {
+          approveBtn.disabled = false;
+          rejectBtn.disabled = false;
+          approveBtn.textContent = origApproveText;
+          setStatus("PAUSED_FOR_APPROVAL");
+          const msg = data.detail || `Failed to ${decision} patch (HTTP ${resp.status}).`;
+          finalPanel.className = "rounded-2xl p-5 space-y-3 border bg-[#FFF8F7] border-[#F87168]";
+          finalTitle.textContent = "Approval Error";
+          finalTitle.className = "text-sm font-bold text-[#AE2E24]";
+          finalBadge.textContent = `HTTP ${resp.status}`;
+          finalOutput.textContent = msg;
+          document.getElementById("final-ticket-btn")?.classList.remove("hidden");
+          finalPanel.classList.remove("hidden");
+          return;
+        }
+        approveBtn.textContent = origApproveText;
+        if (decision === "approve" && data.status === "APPLIED") {
+          setStatus("COMPLETED");
+          hitlPanel.classList.add("hidden");
+          if (currentSource) currentSource.close();
+          if (data.unified_diff) latestDiffText = data.unified_diff;
+          if (data.healed_files && Object.keys(data.healed_files).length) {
+            latestFixedCode = Object.values(data.healed_files)[0];
+          }
+          const card = document.createElement("div");
+          card.className = "rounded-xl border border-[#BAF3DB] bg-[#F8FDFB] p-3 text-xs space-y-1";
+          card.innerHTML = `<div class="flex items-center justify-between"><span class="font-mono font-semibold text-[#1F845A]">finalize · APPLIED</span><span class="font-mono text-[10px] text-[#505258]">SHA-256 ${data.sha256_verified ? "VERIFIED" : "CHECKED"}</span></div><div class="text-[11px] text-[#44546F]">Patched ${(data.files_patched || []).join(", ")} | FTS5 Pattern: ${data.learned_pattern_id || "synced"}</div>`;
+          traceListEl.appendChild(card);
+          finalPanel.className = "rounded-2xl p-5 space-y-3 border bg-[#F8FDFB] border-[#BAF3DB]";
+          finalTitle.textContent = "Delivery Receipt — Applied";
+          finalTitle.className = "text-sm font-bold text-[#1F845A]";
+          finalBadge.textContent = "APPLIED";
+          finalBadge.className = "px-3 py-0.5 rounded-full text-[11px] font-mono font-semibold border bg-[#EFFFD6] text-[#1F845A] border-[#BAF3DB]";
+          const dl = data.downloads || {};
+          finalOutput.innerHTML = `Status: APPLIED | Critic Score: ${data.critic_score ?? "N/A"}/100 | SHA-256 Verified: ${Boolean(data.sha256_verified)} | Learned Pattern: ${escapeHtml(data.learned_pattern_id || "N/A")}\n\n<a href="${escapeHtml(dl.patch_url || "#")}" class="underline text-[#1868DB] mr-3">Download .patch</a><a href="${escapeHtml(dl.zip_url || "#")}" class="underline text-[#1868DB] mr-3">Download .zip</a><a href="${escapeHtml(dl.report_url || "#")}" class="underline text-[#1868DB]">Download Report</a>`;
+          finalPanel.classList.remove("hidden");
+          runBtn.disabled = false;
+          loadMemoryBank();
+        }
+      } catch (err) {
+        approveBtn.disabled = false;
+        rejectBtn.disabled = false;
+        approveBtn.textContent = origApproveText;
+        setStatus("PAUSED_FOR_APPROVAL");
+      }
     }
 
     // Event bindings
