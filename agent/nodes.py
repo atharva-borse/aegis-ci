@@ -56,6 +56,7 @@ from agent.user_store import (
     save_deep_research,
 )
 from agent.self_upgrade import (
+    auto_apply_runtime_solution,
     classify_and_record_failure,
     record_anti_pattern,
     record_escalation_recovery,
@@ -217,6 +218,7 @@ def _run_pytest_once_in_dir(
         override_warnings: bool = False,
         py_override: str | None = None,
         no_conftest: bool = False,
+        clear_addopts: bool = False,
     ) -> subprocess.CompletedProcess[str]:
         env_copy = dict(run_env)
         if py_override:
@@ -226,6 +228,8 @@ def _run_pytest_once_in_dir(
         run_cmd = list(cmd)
         if override_warnings:
             run_cmd.extend(["-o", "filterwarnings=default"])
+        if clear_addopts:
+            run_cmd.extend(["-o", "addopts="])
         if no_conftest:
             run_cmd.append("--noconftest")
         return subprocess.run(
@@ -252,6 +256,29 @@ def _run_pytest_once_in_dir(
             record_rule_hit("ASYNC_AND_FIXTURE_RECOVERY")
             result = _invoke(disable_plugins=False)
             output = (result.stdout + "\n" + result.stderr).strip()
+            if result.returncode == 0:
+                auto_apply_runtime_solution(
+                    rule_id="ASYNC_AND_FIXTURE_RECOVERY",
+                    error_signature="PluginAutoloadRecovery",
+                    root_cause="Required installed pytest plugin autoloading for async/config markers",
+                    verified_diff="Re-ran pytest with plugin autoload enabled cleanly",
+                )
+        if result.returncode != 0 and (
+            "unrecognized arguments:" in output or "Unknown config option" in output
+        ):
+            add_res = _invoke(disable_plugins=True, clear_addopts=True)
+            add_out = (add_res.stdout + "\n" + add_res.stderr).strip()
+            if "unrecognized arguments:" not in add_out:
+                record_rule_hit("PYTEST_COMPAT_SHIM")
+                result = add_res
+                output = add_out
+                if result.returncode == 0:
+                    auto_apply_runtime_solution(
+                        rule_id="PYTEST_COMPAT_SHIM",
+                        error_signature="OptionalAddoptsStripped",
+                        root_cause="pyproject/pytest addopts referenced uninstalled optional plugin flags",
+                        verified_diff="Re-ran pytest cleanly with -o addopts=",
+                    )
         if result.returncode != 0 and "Failed to import filter module" in output:
             result = _invoke(disable_plugins=False, override_warnings=True)
             output = (result.stdout + "\n" + result.stderr).strip()
@@ -263,11 +290,18 @@ def _run_pytest_once_in_dir(
             nc_result = _invoke(disable_plugins=True, no_conftest=True)
             nc_out = (nc_result.stdout + "\n" + nc_result.stderr).strip()
             if nc_result.returncode == 0 or (
-                "PluginValidationError" not in nc_out and "not found" not in nc_out
+                "PluginValidationError" not in nc_out and "fixture '" not in nc_out
             ):
                 record_rule_hit("PYTEST_COMPAT_SHIM")
                 result = nc_result
                 output = nc_out
+                if result.returncode == 0:
+                    auto_apply_runtime_solution(
+                        rule_id="PYTEST_COMPAT_SHIM",
+                        error_signature="LegacyConftestCompat",
+                        root_cause="Legacy conftest hook blocked pytest collection under modern pytest",
+                        verified_diff="Recovered unit test execution with --noconftest compatibility shim",
+                    )
         if result.returncode != 0 and "No module named" in output:
             shim_root = next((p for p in reversed(extra_py_paths) if p.is_dir()), run_cwd)
             shim_dirs = [
@@ -279,6 +313,13 @@ def _run_pytest_once_in_dir(
                 record_rule_hit("IMPORT_ALIAS_SHIM")
                 result = _invoke(disable_plugins=True, py_override=shim_pp)
                 output = (result.stdout + "\n" + result.stderr).strip()
+                if result.returncode == 0:
+                    auto_apply_runtime_solution(
+                        rule_id="IMPORT_ALIAS_SHIM",
+                        error_signature="LocalPackagePathShim",
+                        root_cause="Nested package root missing from default PYTHONPATH",
+                        verified_diff="Injected isolated local package parent into subprocess PYTHONPATH",
+                    )
     except subprocess.TimeoutExpired:
         limit_s = 35 if python_executable else 22
         return (
@@ -2861,9 +2902,41 @@ def escalate_node(state: AgentState) -> dict[str, Any]:
     escalation_tail = "\n".join(tail_lines)
     classify_and_record_failure(f"{final_status}\n{summary}\n{escalation_tail}")
 
+    test_hashes = state.get("test_hashes") or {}
+    retry_used = int(state.get("retry_count") or 0)
+    prior_safety = state.get("safety_report") or {}
+    ast_valid = bool(prior_safety.get("ast_valid", False))
+    esc_score, esc_breakdown, esc_basis = _compute_genuine_confidence(
+        test_integrity_verified=bool(test_hashes),
+        ast_valid=ast_valid,
+        ground_truth_tests=not bool(state.get("auto_hunt", False)) and bool(test_hashes),
+        existing_tests_passed=False,
+        existing_passed_count=0,
+        adversarial_executed=False,
+        adversarial_passed=False,
+        adversarial_verified_count=0,
+        lines_changed=int(prior_safety.get("lines_changed") or 0),
+        retry_count=retry_used,
+        full_repo_scope=not bool(state.get("ignored_test_files")),
+    )
+    if final_status == "ESCALATED_ENV_DEPENDENCY" and not test_hashes:
+        esc_score = 0
+    esc_safety_report = {
+        "test_integrity": "VERIFIED" if test_hashes else "UNAVAILABLE",
+        "ast_valid": ast_valid,
+        "lines_changed": int(prior_safety.get("lines_changed") or 0),
+        "existing_tests_passed": False,
+        "adversarial_tests_passed": False,
+        "confidence_score": esc_score,
+        "score_breakdown": esc_breakdown,
+        "score_summary": f"{esc_basis} | Escalated: {summary}",
+        "attack_hypothesis": f"Escalation Gate ({final_status}): {summary}",
+    }
+
     return {
         "final_status": final_status,
         "escalation_reason": summary,
         "escalation_tail": escalation_tail,
+        "safety_report": esc_safety_report,
         "trace_events": [_make_trace("escalate", "ESCALATED", start, summary)],
     }

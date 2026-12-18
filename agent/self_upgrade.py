@@ -20,9 +20,9 @@ from typing import Any
 
 from agent.storage import resolve_storage_path
 
-ZIP_UPLOAD_MAX_BYTES = 15 * 1024 * 1024
-ZIP_EXTRACT_MAX_BYTES = 40 * 1024 * 1024
-ZIP_MAX_ENTRIES = 5_000
+ZIP_UPLOAD_MAX_BYTES = 250 * 1024 * 1024
+ZIP_EXTRACT_MAX_BYTES = 250 * 1024 * 1024
+ZIP_MAX_ENTRIES = 20_000
 GITHUB_ZIPBALL_MAX_BYTES = 120 * 1024 * 1024
 GITHUB_EXTRACT_MAX_BYTES = 80 * 1024 * 1024
 GITHUB_MAX_ENTRIES = 12_000
@@ -83,6 +83,11 @@ DEFAULT_UPGRADE_RULES = (
         "AUTO_TICKET_SOLUTION_SYNC",
         "Auto-Ticket Solution Registration",
         "Automatically register escalated runs into the Ticket Upgrade Queue and synchronize verified recovery rules into FTS5 memory.",
+    ),
+    (
+        "FAST_LARGE_ARCHIVE_PRUNING",
+        "100+ MB Large Buggy ZIP Streamer",
+        "Stream 100+ MB archives by prioritizing configs, tests, fixtures, and bounded source modules while pruning oversized filler blobs.",
     ),
 )
 
@@ -455,6 +460,41 @@ def enqueue_ticket_pattern(
     return pattern_cat
 
 
+def auto_apply_runtime_solution(
+    *,
+    rule_id: str,
+    error_signature: str,
+    root_cause: str,
+    verified_diff: str,
+    db_path: str | Path | None = None,
+) -> str:
+    """Promote a successful Self-Upgrade runtime recovery into FTS5 memory and mark matching queue items AUTO-APPLIED."""
+    record_rule_hit(rule_id, db_path=db_path)
+    record_escalation_recovery(f"{rule_id} {error_signature}", db_path=db_path)
+    cat = classify_failure_category(f"{rule_id} {error_signature}")
+    conn = _connect(db_path)
+    try:
+        conn.execute(
+            """
+            UPDATE ticket_upgrade_queue
+            SET status = 'AUTO-APPLIED'
+            WHERE status = 'QUEUED' AND pattern_category = ?
+            """,
+            (cat,),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    return upsert_learned_pattern(
+        source_type="self_upgrade_rule",
+        error_signature=error_signature,
+        ast_pattern=rule_id,
+        root_cause=root_cause,
+        verified_diff=verified_diff,
+        db_path=db_path,
+    )
+
+
 def get_self_upgrade_status(db_path: str | Path | None = None) -> dict[str, Any]:
     """Return live FTS5 learning stats, active rules, telemetry, and ticket upgrade queue."""
     conn = _connect(db_path)
@@ -624,20 +664,56 @@ def safe_extract_repo_zip(
         top_dirs = {n.split("/", 1)[0] for n in raw_names if "/" in n}
         strip_top = len(top_dirs) == 1 and all("/" in n for n in raw_names)
 
-        skip_docs_large = len(raw_names) > 500
+        total_declared = sum(max(0, int(i.file_size)) for i in infos)
+        if total_declared > max_uncompressed_bytes:
+            raise ValueError(
+                f"Extracted archive exceeds {max_uncompressed_bytes // (1024 * 1024)} MB limit."
+            )
+
+        skip_docs_large = len(raw_names) > 500 or total_declared > 25 * 1024 * 1024
+        pruned_large = False
         large_repo_skip_dirs = {
             "docs", "doc", "docs_src", "examples", "example", "cookbook",
             "notebooks", "benchmarks", ".github", "fixtures", "assets",
         }
+        config_names = {"requirements.txt", "pytest.ini", "pyproject.toml", "setup.cfg", "setup.py"}
+
+        def _entry_priority(pair: tuple[zipfile.ZipInfo, str]) -> tuple[int, int, str]:
+            info, raw = pair
+            rel = raw.split("/", 1)[1] if (strip_top and "/" in raw) else raw
+            low = rel.lower()
+            name = low.rsplit("/", 1)[-1]
+            if name in config_names:
+                return (0, len(rel), rel)
+            if name.startswith("test_") or name.endswith("_test.py") or "tests/" in low or "test/" in low:
+                return (1, info.file_size, rel)
+            if low.endswith(".py") and info.file_size <= 512 * 1024:
+                return (2, info.file_size, rel)
+            if low.endswith(".py"):
+                return (3, info.file_size, rel)
+            return (4, info.file_size, rel)
+
+        ordered_entries = (
+            sorted(zip(infos, raw_names), key=_entry_priority)
+            if skip_docs_large
+            else list(zip(infos, raw_names))
+        )
+        soft_py_cap = 45 * 1024 * 1024
         total_bytes = 0
-        for info, raw in zip(infos, raw_names):
+        for info, raw in ordered_entries:
             rel = raw.split("/", 1)[1] if (strip_top and "/" in raw) else raw
             parts = [p for p in rel.split("/") if p]
             if not parts or any(p in skip_parts for p in parts):
                 continue
             if skip_docs_large and any(p.lower() in large_repo_skip_dirs for p in parts):
+                pruned_large = True
                 continue
             ext = Path(parts[-1]).suffix.lower()
+            is_test_file = (
+                parts[-1].startswith("test_")
+                or parts[-1].endswith("_test.py")
+                or any(p.lower() in ("test", "tests") for p in parts[:-1])
+            )
             is_test_fixture = (
                 ext in fixture_exts
                 and info.file_size <= 512 * 1024
@@ -647,9 +723,14 @@ def safe_extract_repo_zip(
                 if (
                     ext != ".py"
                     and not is_test_fixture
-                    and parts[-1] not in {"requirements.txt", "pytest.ini", "pyproject.toml", "setup.cfg", "setup.py"}
+                    and parts[-1] not in config_names
                 ):
+                    pruned_large = True
                     continue
+                if total_declared > 35 * 1024 * 1024 and not is_test_file and parts[-1] not in config_names:
+                    if info.file_size > 1_024 * 1024 or total_bytes >= soft_py_cap:
+                        pruned_large = True
+                        continue
             elif ext and ext not in allowed_exts and parts[-1] not in {"requirements.txt", "pytest.ini", "pyproject.toml", "setup.cfg"}:
                 continue
             if ext in fixture_exts:
@@ -688,6 +769,16 @@ def safe_extract_repo_zip(
     if extracted_fixture:
         try:
             record_rule_hit("FIXTURE_EXT_ALLOWANCE")
+        except Exception:
+            pass
+    if pruned_large:
+        try:
+            auto_apply_runtime_solution(
+                rule_id="FAST_LARGE_ARCHIVE_PRUNING",
+                error_signature="LargeArchive>25MB",
+                root_cause="Streamed and pruned filler blobs from >25MB archive while preserving runnable tests and configs",
+                verified_diff="Prioritized config + test_*.py + <=512KB modules under 45MB workspace ceiling",
+            )
         except Exception:
             pass
     return extracted
