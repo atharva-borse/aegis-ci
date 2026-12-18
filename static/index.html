@@ -2591,6 +2591,19 @@
           finalPanel.classList.remove("hidden");
           runBtn.disabled = false;
           loadMemoryBank();
+        } else if (decision === "reject") {
+          setStatus("ESCALATED");
+          hitlPanel.classList.add("hidden");
+          if (currentSource) currentSource.close();
+          finalPanel.className = "rounded-2xl p-5 space-y-3 border bg-[#FFFDF5] border-[#F5CD47]";
+          finalTitle.textContent = "Escalation Summary";
+          finalTitle.className = "text-sm font-bold text-[#7F5F01]";
+          finalBadge.textContent = data.final_status || "REJECTED_BY_HUMAN";
+          finalBadge.className = "px-3 py-0.5 rounded-full text-[11px] font-mono font-semibold border bg-[#FFF7D6] text-[#7F5F01] border-[#F5CD47]";
+          finalOutput.textContent = `Status: ${data.final_status || "REJECTED_BY_HUMAN"}\nReason: ${data.escalation_reason || "Patch rejected by human reviewer."}`;
+          document.getElementById("final-ticket-btn")?.classList.remove("hidden");
+          finalPanel.classList.remove("hidden");
+          runBtn.disabled = false;
         }
       } catch (err) {
         approveBtn.disabled = false;
