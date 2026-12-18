@@ -86,7 +86,7 @@ _RUNTIME_SESSION_SECRET = secrets.token_hex(32)
 _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 MAX_CONCURRENT_RUNS = 2
-RATE_LIMIT_MAX_RUNS = int(os.getenv("RATE_LIMIT_MAX_RUNS", "20"))
+RATE_LIMIT_MAX_RUNS = int(os.getenv("RATE_LIMIT_MAX_RUNS", "120"))
 RATE_LIMIT_WINDOW_SECONDS = 600
 ORPHAN_WORKSPACE_AGE_SECONDS = 900
 MAX_ARCHIVE_BYTES = 250 * 1024 * 1024
@@ -1615,11 +1615,12 @@ def _launch_healing_run(
                     detail="Server at capacity (2/2 active runs). Please retry in a few seconds.",
                 )
 
+            is_owner_batch = _is_admin_request(request)
             window = RATE_WINDOWS[client_ip]
             cutoff = now - RATE_LIMIT_WINDOW_SECONDS
             while window and window[0] <= cutoff:
                 window.popleft()
-            if len(window) >= RATE_LIMIT_MAX_RUNS:
+            if not is_owner_batch and len(window) >= RATE_LIMIT_MAX_RUNS:
                 retry_after = max(1, int(window[0] + RATE_LIMIT_WINDOW_SECONDS - now))
                 raise HTTPException(
                     status_code=429,
