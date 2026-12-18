@@ -3,6 +3,7 @@ import base64
 import binascii
 import hashlib
 import hmac
+import io
 import json
 import os
 import re
@@ -2039,7 +2040,7 @@ async def upload_zip_run(
         tmp_zip.unlink(missing_ok=True)
 
 
-@app.post("/api/webhooks/github")
+@app.post("/api/webhooks/github", status_code=202)
 async def github_webhook(
     request: Request,
     x_aegis_user_id: str | None = Header(default=None, alias="X-Aegis-User-ID"),
@@ -2326,8 +2327,8 @@ def approve_and_apply_run(
 
 
 @app.post("/api/runs/{thread_id}/reject")
-def reject_run(thread_id: str) -> dict[str, str]:
-    run, _ = _hydrate_run_from_checkpoint(thread_id)
+def reject_run(thread_id: str) -> dict[str, Any]:
+    run, hydrated_state = _hydrate_run_from_checkpoint(thread_id)
     with run.condition:
         if run.status != "PAUSED_FOR_APPROVAL":
             raise HTTPException(
@@ -2335,13 +2336,46 @@ def reject_run(thread_id: str) -> dict[str, str]:
                 detail=f"Run '{thread_id}' is not awaiting approval (status={run.status}).",
             )
         run.status = "RUNNING"
-    worker = threading.Thread(
-        target=_execute_run,
-        args=(run, Command(resume="reject")),
-        daemon=True,
-    )
-    worker.start()
-    return {"thread_id": thread_id, "status": "REJECTED"}
+
+    config = {"configurable": {"thread_id": thread_id}}
+    final_state: dict[str, Any] = dict(hydrated_state)
+    try:
+        with open_compiled_graph() as graph:
+            def _on_upd(evt: dict[str, Any]) -> None:
+                if evt.get("state"):
+                    final_state.clear()
+                    final_state.update(evt["state"])
+            graph.invoke(Command(resume="reject"), config=config, on_update=_on_upd)
+    except Exception as exc:
+        with run.condition:
+            run.status = "ERROR"
+        raise HTTPException(status_code=500, detail=f"Failed to reject patch: {exc}") from exc
+
+    final_status = str(final_state.get("final_status") or "REJECTED_BY_HUMAN")
+    if run.user_id and run.debug_id:
+        try:
+            safety = final_state.get("safety_report") or {}
+            update_debug_result(
+                run.user_id,
+                run.debug_id,
+                unified_diff=final_state.get("diff_text", ""),
+                status=final_status,
+                test_integrity=safety.get("test_integrity"),
+                confidence_score=safety.get("confidence_score"),
+            )
+        except Exception:
+            pass
+
+    with run.condition:
+        run.status = "ESCALATED"
+        run.events.append(_make_snapshot(run, final_state))
+        run.condition.notify_all()
+    return {
+        "thread_id": thread_id,
+        "status": "REJECTED",
+        "final_status": final_status,
+        "escalation_reason": final_state.get("escalation_reason") or "Escalated: patch rejected by human reviewer",
+    }
 
 
 @app.get("/api/runs/{thread_id}/download/patch")
