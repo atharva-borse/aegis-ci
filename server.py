@@ -45,6 +45,7 @@ from agent.self_upgrade import (
     get_self_upgrade_status,
     record_rule_hit,
     safe_extract_repo_zip,
+    upsert_learned_pattern,
 )
 from agent.state import AgentState
 from agent.ticket_store import (
@@ -222,6 +223,7 @@ class RunRecord:
 
 
 RUNS: dict[str, RunRecord] = {}
+APPLIED_RECEIPTS: dict[str, dict[str, Any]] = {}
 RATE_WINDOWS: dict[str, deque[float]] = defaultdict(deque)
 RUNS_LOCK = threading.Lock()
 
@@ -2186,6 +2188,200 @@ def submit_decision(thread_id: str, body: DecisionRequest) -> dict[str, str]:
     )
     worker.start()
     return {"thread_id": thread_id, "decision": body.decision, "status": "RESUMING"}
+
+
+def _build_delivery_receipt(thread_id: str, run: RunRecord, state: dict[str, Any]) -> dict[str, Any]:
+    patch = state.get("current_patch") or {}
+    staged = dict(state.get("staged_patches") or {})
+    if not staged and state.get("target_file") and patch.get("fixed_code"):
+        staged = {str(state["target_file"]): str(patch["fixed_code"])}
+    files_patched = sorted(staged.keys()) if staged else ([str(state.get("target_file"))] if state.get("target_file") else [])
+    safety = state.get("safety_report") or {}
+    unified_diff = state.get("diff_text") or ""
+    critic_score = safety.get("confidence_score")
+    sha256_verified = bool(state.get("test_hashes")) and safety.get("test_integrity", "VERIFIED") == "VERIFIED"
+
+    learned_pattern_id = ""
+    try:
+        learned_pattern_id = upsert_learned_pattern(
+            source_type="approved_patch",
+            error_signature=str((state.get("triage_report") or {}).get("error_type") or "VerifiedFix"),
+            ast_pattern=", ".join(files_patched) or "solution.py",
+            root_cause=str((state.get("research_report") or {}).get("root_cause") or patch.get("explanation") or "Approved verified patch"),
+            verified_diff=unified_diff[:4000],
+        )
+    except Exception:
+        learned_pattern_id = ""
+
+    healed_blob = (
+        "\n\n".join(f"# === {rel} ===\n{code}" for rel, code in sorted(staged.items()))
+        if len(staged) > 1
+        else (next(iter(staged.values())) if staged else str(patch.get("fixed_code") or ""))
+    )
+    if run.user_id and run.debug_id:
+        try:
+            update_debug_result(
+                run.user_id,
+                run.debug_id,
+                healed_code=healed_blob,
+                unified_diff=unified_diff,
+                status="APPLIED",
+                test_integrity=safety.get("test_integrity"),
+                confidence_score=critic_score,
+            )
+        except Exception:
+            pass
+
+    receipt = {
+        "status": "APPLIED",
+        "thread_id": thread_id,
+        "debug_id": run.debug_id or state.get("debug_id", ""),
+        "research_id": run.research_id or state.get("research_id", ""),
+        "files_patched": files_patched,
+        "sha256_verified": sha256_verified,
+        "critic_score": critic_score,
+        "learned_pattern_id": learned_pattern_id,
+        "healed_files": staged,
+        "unified_diff": unified_diff,
+        "downloads": {
+            "patch_url": f"/api/runs/{thread_id}/download/patch",
+            "zip_url": f"/api/runs/{thread_id}/download/zip",
+            "report_url": f"/api/runs/{thread_id}/download/report",
+        },
+    }
+    APPLIED_RECEIPTS[thread_id] = receipt
+    return receipt
+
+
+def _hydrate_run_from_checkpoint(thread_id: str) -> tuple[RunRecord, dict[str, Any]]:
+    with RUNS_LOCK:
+        run = RUNS.get(thread_id)
+    if run:
+        return run, {}
+    try:
+        with open_compiled_graph() as graph:
+            snap = graph.get_state({"configurable": {"thread_id": thread_id}})
+            vals = dict(getattr(snap, "values", None) or {})
+            if vals:
+                ws = Path(vals.get("repo_dir") or tempfile.mkdtemp(prefix=WORKSPACE_PREFIX))
+                ws.mkdir(parents=True, exist_ok=True)
+                hydrated = RunRecord(
+                    thread_id=thread_id,
+                    scenario_id=str(vals.get("scenario_id") or "custom"),
+                    workspace_dir=ws,
+                    user_id=str(vals.get("user_id") or ""),
+                    debug_id=str(vals.get("debug_id") or ""),
+                    research_id=str(vals.get("research_id") or ""),
+                    status="PAUSED_FOR_APPROVAL" if getattr(snap, "next", None) else "COMPLETED",
+                )
+                with RUNS_LOCK:
+                    RUNS[thread_id] = hydrated
+                return hydrated, vals
+    except Exception:
+        pass
+    raise HTTPException(status_code=404, detail=f"Run '{thread_id}' not found or expired.")
+
+
+@app.post("/api/runs/{thread_id}/approve")
+def approve_and_apply_run(
+    thread_id: str,
+    request: Request,
+    x_aegis_user_id: str | None = Header(default=None, alias="X-Aegis-User-ID"),
+) -> dict[str, Any]:
+    if thread_id in APPLIED_RECEIPTS:
+        return APPLIED_RECEIPTS[thread_id]
+
+    run, hydrated_state = _hydrate_run_from_checkpoint(thread_id)
+    if x_aegis_user_id and not run.user_id:
+        run.user_id = _resolve_tenant_user_id(request, x_aegis_user_id)
+
+    with run.condition:
+        if run.status == "COMPLETED" and thread_id in APPLIED_RECEIPTS:
+            return APPLIED_RECEIPTS[thread_id]
+        if run.status not in ("PAUSED_FOR_APPROVAL", "COMPLETED"):
+            raise HTTPException(
+                status_code=409,
+                detail=f"Run '{thread_id}' is not awaiting approval (status={run.status}).",
+            )
+        run.status = "RUNNING"
+
+    config = {"configurable": {"thread_id": thread_id}}
+    final_state: dict[str, Any] = dict(hydrated_state)
+    try:
+        with open_compiled_graph() as graph:
+            def _on_upd(evt: dict[str, Any]) -> None:
+                if evt.get("state"):
+                    final_state.clear()
+                    final_state.update(evt["state"])
+            graph.invoke(Command(resume="approve"), config=config, on_update=_on_upd)
+    except Exception as exc:
+        with run.condition:
+            run.status = "ERROR"
+        raise HTTPException(status_code=500, detail=f"Failed to apply approved patch: {exc}") from exc
+
+    with run.condition:
+        run.status = "COMPLETED"
+        run.condition.notify_all()
+    return _build_delivery_receipt(thread_id, run, final_state)
+
+
+@app.post("/api/runs/{thread_id}/reject")
+def reject_run(thread_id: str) -> dict[str, str]:
+    run, _ = _hydrate_run_from_checkpoint(thread_id)
+    with run.condition:
+        if run.status != "PAUSED_FOR_APPROVAL":
+            raise HTTPException(
+                status_code=409,
+                detail=f"Run '{thread_id}' is not awaiting approval (status={run.status}).",
+            )
+        run.status = "RUNNING"
+    worker = threading.Thread(
+        target=_execute_run,
+        args=(run, Command(resume="reject")),
+        daemon=True,
+    )
+    worker.start()
+    return {"thread_id": thread_id, "status": "REJECTED"}
+
+
+@app.get("/api/runs/{thread_id}/download/patch")
+def download_applied_patch(thread_id: str) -> Response:
+    receipt = APPLIED_RECEIPTS.get(thread_id)
+    if not receipt:
+        raise HTTPException(status_code=404, detail=f"No applied patch receipt found for '{thread_id}'.")
+    return Response(
+        content=receipt.get("unified_diff") or "",
+        media_type="text/plain; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="aegis_{thread_id[:8]}.patch"'},
+    )
+
+
+@app.get("/api/runs/{thread_id}/download/zip")
+def download_applied_zip(thread_id: str) -> Response:
+    receipt = APPLIED_RECEIPTS.get(thread_id)
+    if not receipt:
+        raise HTTPException(status_code=404, detail=f"No applied ZIP receipt found for '{thread_id}'.")
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for rel, code in sorted((receipt.get("healed_files") or {}).items()):
+            zf.writestr(rel, code)
+    return Response(
+        content=buf.getvalue(),
+        media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="aegis_{thread_id[:8]}_healed.zip"'},
+    )
+
+
+@app.get("/api/runs/{thread_id}/download/report")
+def download_applied_report(thread_id: str) -> Response:
+    receipt = APPLIED_RECEIPTS.get(thread_id)
+    if not receipt:
+        raise HTTPException(status_code=404, detail=f"No applied report found for '{thread_id}'.")
+    return Response(
+        content=json.dumps(receipt, indent=2),
+        media_type="application/json; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="aegis_{thread_id[:8]}_report.json"'},
+    )
 
 
 @app.post("/api/runs/{thread_id}/cancel")
