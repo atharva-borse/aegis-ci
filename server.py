@@ -43,6 +43,7 @@ from agent.self_upgrade import (
     download_public_github_zipball,
     fetch_github_repo_to_workspace,
     get_self_upgrade_status,
+    record_rule_hit,
     safe_extract_repo_zip,
 )
 from agent.state import AgentState
@@ -98,6 +99,7 @@ FIXTURE_EXTENSIONS = {
     ".json", ".yaml", ".yml", ".toml", ".txt", ".csv",
     ".html", ".htm", ".css", ".js", ".mjs", ".ts",
     ".sql", ".md", ".xml", ".svg", ".ini", ".cfg",
+    ".tpl", ".j2", ".jinja", ".jinja2", ".docopt", ".tmpl", ".rst",
 }
 SKIP_ARCHIVE_PARTS = {
     ".git", ".venv", "venv", "node_modules", "__pycache__",
@@ -212,6 +214,7 @@ class RunRecord:
     research_id: str = ""
     repo_url: str = ""
     py_files: int = 0
+    auto_ticket_id: str = ""
     status: str = "RUNNING"
     created_at: float = field(default_factory=time.time)
     events: list[dict[str, Any]] = field(default_factory=list)
@@ -762,6 +765,7 @@ def _make_snapshot(
         "final_status": final_status,
         "escalation_reason": escalation_reason,
         "escalation_tail": escalation_tail,
+        "auto_ticket_id": run.auto_ticket_id,
         "diff_text": (interrupt_payload or {}).get("diff")
         or state.get("diff_text", ""),
         "explanation": (interrupt_payload or {}).get("explanation")
@@ -855,6 +859,31 @@ def _execute_run(run: RunRecord, input_or_command: AgentState | Command) -> None
             )
             with run.condition:
                 run.status = terminal_status
+            if (
+                terminal_status == "ESCALATED"
+                and final_status != "REJECTED_BY_HUMAN"
+                and not run.auto_ticket_id
+                and os.getenv("AUTO_TICKET_ON_ESCALATION", "true").lower() in ("1", "true", "yes")
+            ):
+                try:
+                    esc_reason = state.get("escalation_reason") or final_status or "Escalated during CI verification."
+                    esc_tail = state.get("escalation_tail") or "\n".join((state.get("ci_logs") or "").splitlines()[-30:])
+                    target_label = run.repo_url or state.get("target_file") or run.scenario_id
+                    auto_tkt = create_ticket(
+                        user_id=run.user_id or "usr_system_auto",
+                        category="Triage Escalated",
+                        demo_worked="Yes",
+                        has_pytest_asserts="Yes" if state.get("test_hashes") else "No — auto-generate tests",
+                        description=f"Auto-registered escalation for {target_label} ({final_status}): {esc_reason}",
+                        thread_id=run.thread_id,
+                        failed_stage=final_status or "ESCALATED",
+                        running_files=[target_label] if target_label else [],
+                        trace_tail=esc_tail,
+                    )
+                    run.auto_ticket_id = str(auto_tkt.get("ticket_id") or "")
+                    record_rule_hit("AUTO_TICKET_SOLUTION_SYNC")
+                except Exception:
+                    pass
             if (
                 run.scenario_id == "github"
                 and run.repo_url
