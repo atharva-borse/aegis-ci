@@ -64,6 +64,26 @@ DEFAULT_UPGRADE_RULES = (
         "Cross-Module Blast-Radius Guard",
         "Coordinate sequential multi-file patching while validating all previously solved sub-suites against regressions.",
     ),
+    (
+        "FAST_SUITE_SCOPING",
+        "Fast Suite Scoping & Timeout Recovery",
+        "Scope suites with >20 test files to prioritized unit tests and fall back to shortest smoke tests on 22s pytest timeouts.",
+    ),
+    (
+        "FIXTURE_EXT_ALLOWANCE",
+        "Template & Fixture Extraction Guard",
+        "Preserve test template/spec fixtures (.tpl, .j2, .jinja, .jinja2, .docopt, .tmpl, .rst) safely during ZIP and GitHub extraction.",
+    ),
+    (
+        "PYTEST_COMPAT_SHIM",
+        "Pytest Legacy Conftest Recovery",
+        "Detect legacy conftest hooks (PluginValidationError / pytest_collect_file) and auto-recover collection cleanly with --noconftest.",
+    ),
+    (
+        "AUTO_TICKET_SOLUTION_SYNC",
+        "Auto-Ticket Solution Registration",
+        "Automatically register escalated runs into the Ticket Upgrade Queue and synchronize verified recovery rules into FTS5 memory.",
+    ),
 )
 
 
@@ -577,7 +597,12 @@ def safe_extract_repo_zip(
         ".git", ".venv", "venv", "node_modules", "__pycache__",
         ".pytest_cache", ".mypy_cache", ".ruff_cache", ".tox", "dist", "build", "__MACOSX", "env_cache",
     }
-    allowed_exts = {".py", ".ini", ".toml", ".cfg", ".txt", ".md", ".json", ".yaml", ".yml", ".csv", ".sql"}
+    fixture_exts = {".tpl", ".j2", ".jinja", ".jinja2", ".docopt", ".tmpl", ".rst"}
+    allowed_exts = {
+        ".py", ".ini", ".toml", ".cfg", ".txt", ".md", ".json", ".yaml", ".yml",
+        ".csv", ".sql", ".html", ".htm", ".xml", *fixture_exts,
+    }
+    extracted_fixture = False
 
     extracted: list[str] = []
     try:
@@ -613,11 +638,22 @@ def safe_extract_repo_zip(
             if skip_docs_large and any(p.lower() in large_repo_skip_dirs for p in parts):
                 continue
             ext = Path(parts[-1]).suffix.lower()
+            is_test_fixture = (
+                ext in fixture_exts
+                and info.file_size <= 512 * 1024
+                and any("test" in p.lower() for p in parts[:-1])
+            )
             if skip_docs_large:
-                if ext != ".py" and parts[-1] not in {"requirements.txt", "pytest.ini", "pyproject.toml", "setup.cfg", "setup.py"}:
+                if (
+                    ext != ".py"
+                    and not is_test_fixture
+                    and parts[-1] not in {"requirements.txt", "pytest.ini", "pyproject.toml", "setup.cfg", "setup.py"}
+                ):
                     continue
             elif ext and ext not in allowed_exts and parts[-1] not in {"requirements.txt", "pytest.ini", "pyproject.toml", "setup.cfg"}:
                 continue
+            if ext in fixture_exts:
+                extracted_fixture = True
 
             if len(extracted) >= max_entries:
                 raise ValueError(f"Archive exceeds {max_entries} extracted files.")
@@ -649,6 +685,11 @@ def safe_extract_repo_zip(
                 out_path.unlink(missing_ok=True)
                 raise ValueError(f"Corrupted ZIP entry '{info.filename}': {exc}") from exc
             extracted.append(rel)
+    if extracted_fixture:
+        try:
+            record_rule_hit("FIXTURE_EXT_ALLOWANCE")
+        except Exception:
+            pass
     return extracted
 
 

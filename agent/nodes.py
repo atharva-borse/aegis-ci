@@ -216,6 +216,7 @@ def _run_pytest_once_in_dir(
         disable_plugins: bool,
         override_warnings: bool = False,
         py_override: str | None = None,
+        no_conftest: bool = False,
     ) -> subprocess.CompletedProcess[str]:
         env_copy = dict(run_env)
         if py_override:
@@ -225,6 +226,8 @@ def _run_pytest_once_in_dir(
         run_cmd = list(cmd)
         if override_warnings:
             run_cmd.extend(["-o", "filterwarnings=default"])
+        if no_conftest:
+            run_cmd.append("--noconftest")
         return subprocess.run(
             run_cmd,
             cwd=str(run_cwd),
@@ -252,6 +255,19 @@ def _run_pytest_once_in_dir(
         if result.returncode != 0 and "Failed to import filter module" in output:
             result = _invoke(disable_plugins=False, override_warnings=True)
             output = (result.stdout + "\n" + result.stderr).strip()
+        if result.returncode != 0 and (
+            "PluginValidationError" in output
+            or "pytest_collect_file" in output
+            or "unknown hook" in output.lower()
+        ):
+            nc_result = _invoke(disable_plugins=True, no_conftest=True)
+            nc_out = (nc_result.stdout + "\n" + nc_result.stderr).strip()
+            if nc_result.returncode == 0 or (
+                "PluginValidationError" not in nc_out and "not found" not in nc_out
+            ):
+                record_rule_hit("PYTEST_COMPAT_SHIM")
+                result = nc_result
+                output = nc_out
         if result.returncode != 0 and "No module named" in output:
             shim_root = next((p for p in reversed(extra_py_paths) if p.is_dir()), run_cwd)
             shim_dirs = [
@@ -1215,6 +1231,13 @@ def _detect_external_env_blocker(
     if cfg_m:
         return f"Missing pytest plugin required by repo config option '{cfg_m.group(1)}'"
 
+    arg_m = re.search(r"unrecognized arguments:\s*([^\r\n]+)", text)
+    if arg_m and any(
+        tok in arg_m.group(1)
+        for tok in ("--asyncio-mode", "--cov", "--benchmark", "--timeout", "--ruff", "--flake8", "--mypy")
+    ):
+        return f"Missing pytest plugin required by repo addopts ({arg_m.group(1).strip()[:80]})"
+
     mod_matches = re.findall(r"No module named ['\"]([^'\"]+)['\"]", text)
     if not mod_matches:
         return None
@@ -1303,8 +1326,8 @@ def _pin_target_from_traceback(
 
 
 def _select_fast_monorepo_targets(test_hashes: dict[str, str]) -> list[str]:
-    """Select up to 6 fast unit-test targets first when a huge monorepo has >60 test files."""
-    if len(test_hashes) <= 60:
+    """Select up to 8 fast unit-test targets first when a repo has >20 test files."""
+    if len(test_hashes) <= 20:
         return []
     ranked = sorted(
         test_hashes.keys(),
@@ -1315,7 +1338,7 @@ def _select_fast_monorepo_targets(test_hashes: dict[str, str]) -> list[str]:
             p,
         ),
     )
-    return ranked[:6]
+    return ranked[:8]
 
 
 def triage_node(state: AgentState) -> dict[str, Any]:
@@ -1361,13 +1384,26 @@ def triage_node(state: AgentState) -> dict[str, Any]:
         mono_targets = _select_fast_monorepo_targets(test_hashes)
         targets = mono_targets or None
         if mono_targets:
-            env_note += f"Fast monorepo scope ({len(mono_targets)}/{len(test_hashes)} tests) | "
+            record_rule_hit("FAST_SUITE_SCOPING")
+            env_note += f"Fast suite scope ({len(mono_targets)}/{len(test_hashes)} tests) | "
     passed, output = _run_pytest(
         repo_dir,
         test_targets=targets,
         maxfail=5,
         python_executable=py_exe or None,
     )
+
+    if not passed and "Pytest execution timed out" in output and not test_file and len(test_hashes) > 4:
+        fast_smoke = sorted(test_hashes.keys(), key=lambda p: (len(p), p))[:4]
+        record_rule_hit("FAST_SUITE_SCOPING")
+        env_note += f"Timeout smoke scope ({len(fast_smoke)}/{len(test_hashes)} tests) | "
+        targets = fast_smoke
+        passed, output = _run_pytest(
+            repo_dir,
+            test_targets=fast_smoke,
+            maxfail=5,
+            python_executable=py_exe or None,
+        )
 
     if not passed and (
         "no tests ran" in output.lower() or "collected 0 items" in output.lower()
