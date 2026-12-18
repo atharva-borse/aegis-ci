@@ -2075,13 +2075,15 @@
         finalBadge.className = "px-3 py-0.5 rounded-full text-[11px] font-mono font-semibold border bg-[#FFF7D6] text-[#7F5F01] border-[#F5CD47]";
         renderFinalScoreCard(snapshot.safety_report);
         const reasonLine = snapshot.escalation_reason ? `\nReason: ${snapshot.escalation_reason}` : "";
+        const autoTicketLine = snapshot.auto_ticket_id ? `\nAuto-Registered Ticket: ${snapshot.auto_ticket_id} (Synced to Self-Upgrade Queue)` : "";
         const tailBlock = snapshot.escalation_tail || snapshot.ci_logs || "";
         finalOutput.textContent =
-          `Status: ${snapshot.final_status}${reasonLine}\nRetries used: ${snapshot.retry_count}/3\n\nLatest pytest output:\n${tailBlock}`;
+          `Status: ${snapshot.final_status}${reasonLine}${autoTicketLine}\nRetries used: ${snapshot.retry_count}/3\n\nLatest pytest output:\n${tailBlock}`;
         document.getElementById("final-ticket-btn")?.classList.remove("hidden");
         copyFixedBtn.classList.add("hidden");
         downloadPatchBtn.classList.add("hidden");
         runBtn.disabled = false;
+        if (snapshot.auto_ticket_id && typeof loadTickets === "function") loadTickets();
         if (currentSource) currentSource.close();
       } else if (snapshot.status === "ERROR") {
         finalPanel.className = "rounded-2xl p-5 space-y-3 border bg-[#FFF8F7] border-[#F87168]";
