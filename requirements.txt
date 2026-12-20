@@ -6,3 +6,6 @@ tenacity
 fastapi
 uvicorn
 python-multipart
+psycopg[binary]
+psycopg_pool
+boto3

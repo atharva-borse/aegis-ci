@@ -49,11 +49,27 @@ from agent.self_upgrade import (
     upsert_learned_pattern,
 )
 from agent.state import AgentState
+from agent.db import (
+    db_backend_mode,
+    delete_checkpoint,
+    ensure_schema,
+    load_checkpoint,
+    save_checkpoint,
+)
+from agent.storage import (
+    get_blob,
+    get_download_url,
+    put_blob,
+    put_blob_file,
+    storage_backend_mode,
+)
 from agent.ticket_store import (
     MAX_SCREENSHOT_BYTES,
     admin_resolve_ticket,
     create_ticket,
+    get_any_ticket_screenshot_blob,
     get_any_ticket_screenshot_path,
+    get_ticket_screenshot_blob,
     get_ticket_screenshot_path,
     list_all_tickets,
     list_user_tickets,
@@ -229,6 +245,7 @@ RATE_WINDOWS: dict[str, deque[float]] = defaultdict(deque)
 RUNS_LOCK = threading.Lock()
 
 app = FastAPI(title="AegisCI — Autonomous CI/CD Failure Healer", version="5.2.0")
+ensure_schema()
 reconcile_stale_running_sessions(set(), max_age_seconds=0)
 
 
@@ -815,6 +832,32 @@ def _execute_run(run: RunRecord, input_or_command: AgentState | Command) -> None
                 test_integrity=safety.get("test_integrity"),
                 confidence_score=safety.get("confidence_score"),
             )
+            try:
+                save_checkpoint(
+                    run.thread_id,
+                    run.user_id,
+                    "PAUSED_FOR_APPROVAL",
+                    {
+                        "repo_dir": state.get("repo_dir", ""),
+                        "scenario_id": run.scenario_id,
+                        "user_id": run.user_id,
+                        "debug_id": run.debug_id,
+                        "research_id": run.research_id,
+                        "target_file": state.get("target_file", ""),
+                        "test_file": state.get("test_file", ""),
+                        "file_contents": state.get("file_contents", ""),
+                        "test_hashes": state.get("test_hashes") or {},
+                        "current_patch": state.get("current_patch") or {},
+                        "staged_patches": state.get("staged_patches") or {},
+                        "diff_text": (evt.get("interrupt_payload") or {}).get("diff") or state.get("diff_text", ""),
+                        "safety_report": safety,
+                        "triage_report": state.get("triage_report") or {},
+                        "research_report": state.get("research_report") or {},
+                        "trace_events": state.get("trace_events") or [],
+                    },
+                )
+            except Exception:
+                pass
             _push_event(
                 run,
                 _make_snapshot(
@@ -1429,6 +1472,8 @@ def health_check() -> dict[str, Any]:
         active_runs = _count_active_runs()
     return {
         "status": "ok",
+        "db": db_backend_mode(),
+        "storage": storage_backend_mode(),
         "active_runs": active_runs,
         "max_concurrent_runs": MAX_CONCURRENT_RUNS,
         "paused": _is_emergency_paused(),
@@ -1554,6 +1599,14 @@ def _launch_healing_run(
 
     try:
         if strict_zip_path is not None:
+            try:
+                put_blob_file(
+                    f"uploads/{user_id}/{thread_id}.zip",
+                    strict_zip_path,
+                    content_type="application/zip",
+                )
+            except Exception:
+                pass
             try:
                 safe_extract_repo_zip(
                     strict_zip_path,
@@ -1925,12 +1978,16 @@ def get_ticket_screenshot(
     ticket_id: str,
     request: Request,
     x_aegis_user_id: str | None = Header(default=None, alias="X-Aegis-User-ID"),
-) -> FileResponse:
+) -> Response:
     user_id = _resolve_tenant_user_id(request, x_aegis_user_id)
+    found = get_ticket_screenshot_blob(user_id, ticket_id)
+    if found:
+        data, ctype = found
+        return Response(content=data, media_type=ctype)
     shot_path = get_ticket_screenshot_path(user_id, ticket_id)
-    if not shot_path:
-        raise HTTPException(status_code=404, detail="Screenshot not found.")
-    return FileResponse(path=shot_path)
+    if shot_path:
+        return FileResponse(path=shot_path)
+    raise HTTPException(status_code=404, detail="Screenshot not found.")
 
 
 @app.post("/api/tickets/{ticket_id}/resolve")
@@ -1962,12 +2019,16 @@ def admin_get_ticket_screenshot(
     ticket_id: str,
     request: Request,
     x_aegis_admin_key: str | None = Header(default=None, alias="X-Aegis-Admin-Key"),
-) -> FileResponse:
+) -> Response:
     _require_admin(request, x_aegis_admin_key=x_aegis_admin_key)
+    found = get_any_ticket_screenshot_blob(ticket_id)
+    if found:
+        data, ctype = found
+        return Response(content=data, media_type=ctype)
     shot_path = get_any_ticket_screenshot_path(ticket_id)
-    if not shot_path:
-        raise HTTPException(status_code=404, detail="Screenshot not found.")
-    return FileResponse(path=shot_path)
+    if shot_path:
+        return FileResponse(path=shot_path)
+    raise HTTPException(status_code=404, detail="Screenshot not found.")
 
 
 @app.post("/api/admin/tickets/{ticket_id}/resolve")
@@ -2219,35 +2280,67 @@ def _build_delivery_receipt(thread_id: str, run: RunRecord, state: dict[str, Any
         if len(staged) > 1
         else (next(iter(staged.values())) if staged else str(patch.get("fixed_code") or ""))
     )
+    artifact_zip_key = ""
+    presigned_zip_url = ""
+    effective_uid = run.user_id or state.get("user_id") or "usr_0000000000000000"
+    effective_did = run.debug_id or state.get("debug_id") or f"dbg_{thread_id[:12]}"
+    if staged:
+        try:
+            zbuf = io.BytesIO()
+            with zipfile.ZipFile(zbuf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+                for rel, code in sorted(staged.items()):
+                    zf.writestr(rel, code)
+            artifact_zip_key = put_blob(
+                f"artifacts/{effective_uid}/{effective_did}/patched.zip",
+                zbuf.getvalue(),
+                content_type="application/zip",
+            )
+            if storage_backend_mode() == "r2":
+                presigned_zip_url = get_download_url(
+                    artifact_zip_key,
+                    expires_in=300,
+                    fallback_path=f"/api/runs/{thread_id}/download/zip",
+                )
+        except Exception:
+            artifact_zip_key = ""
+
     if run.user_id and run.debug_id:
         try:
             update_debug_result(
                 run.user_id,
                 run.debug_id,
                 healed_code=healed_blob,
+                healed_files=staged,
                 unified_diff=unified_diff,
                 status="APPLIED",
                 test_integrity=safety.get("test_integrity"),
                 confidence_score=critic_score,
+                artifact_zip_key=artifact_zip_key,
             )
         except Exception:
             pass
+    try:
+        delete_checkpoint(thread_id)
+    except Exception:
+        pass
 
     receipt = {
         "status": "APPLIED",
         "thread_id": thread_id,
-        "debug_id": run.debug_id or state.get("debug_id", ""),
+        "debug_id": effective_did,
         "research_id": run.research_id or state.get("research_id", ""),
         "files_patched": files_patched,
         "sha256_verified": sha256_verified,
         "critic_score": critic_score,
         "learned_pattern_id": learned_pattern_id,
+        "artifact_zip_key": artifact_zip_key,
         "healed_files": staged,
         "unified_diff": unified_diff,
         "downloads": {
             "patch_url": f"/api/runs/{thread_id}/download/patch",
             "zip_url": f"/api/runs/{thread_id}/download/zip",
             "report_url": f"/api/runs/{thread_id}/download/report",
+            **({"presigned_zip_url": presigned_zip_url} if presigned_zip_url else {}),
         },
     }
     APPLIED_RECEIPTS[thread_id] = receipt
@@ -2259,6 +2352,28 @@ def _hydrate_run_from_checkpoint(thread_id: str) -> tuple[RunRecord, dict[str, A
         run = RUNS.get(thread_id)
     if run:
         return run, {}
+    ckpt = load_checkpoint(thread_id)
+    if ckpt and isinstance(ckpt.get("state"), dict) and ckpt["state"]:
+        vals = dict(ckpt["state"])
+        ws = Path(vals.get("repo_dir") or tempfile.mkdtemp(prefix=WORKSPACE_PREFIX))
+        ws.mkdir(parents=True, exist_ok=True)
+        for rel, code in (vals.get("staged_patches") or {}).items():
+            target_p = (ws / str(rel)).resolve()
+            if target_p.is_relative_to(ws.resolve()):
+                target_p.parent.mkdir(parents=True, exist_ok=True)
+                target_p.write_text(str(code), encoding="utf-8")
+        hydrated = RunRecord(
+            thread_id=thread_id,
+            scenario_id=str(vals.get("scenario_id") or "custom"),
+            workspace_dir=ws,
+            user_id=str(ckpt.get("user_id") or vals.get("user_id") or ""),
+            debug_id=str(vals.get("debug_id") or ""),
+            research_id=str(vals.get("research_id") or ""),
+            status=str(ckpt.get("status") or "PAUSED_FOR_APPROVAL"),
+        )
+        with RUNS_LOCK:
+            RUNS[thread_id] = hydrated
+        return hydrated, vals
     try:
         with open_compiled_graph() as graph:
             snap = graph.get_state({"configurable": {"thread_id": thread_id}})
@@ -2308,17 +2423,27 @@ def approve_and_apply_run(
 
     config = {"configurable": {"thread_id": thread_id}}
     final_state: dict[str, Any] = dict(hydrated_state)
+    resumed = False
     try:
         with open_compiled_graph() as graph:
-            def _on_upd(evt: dict[str, Any]) -> None:
-                if evt.get("state"):
-                    final_state.clear()
-                    final_state.update(evt["state"])
-            graph.invoke(Command(resume="approve"), config=config, on_update=_on_upd)
+            snap = graph.get_state(config)
+            if getattr(snap, "next", None):
+                def _on_upd(evt: dict[str, Any]) -> None:
+                    if evt.get("state"):
+                        final_state.clear()
+                        final_state.update(evt["state"])
+                graph.invoke(Command(resume="approve"), config=config, on_update=_on_upd)
+                resumed = True
     except Exception as exc:
+        if not hydrated_state:
+            with run.condition:
+                run.status = "ERROR"
+            raise HTTPException(status_code=500, detail=f"Failed to apply approved patch: {exc}") from exc
+
+    if not resumed and not hydrated_state:
         with run.condition:
             run.status = "ERROR"
-        raise HTTPException(status_code=500, detail=f"Failed to apply approved patch: {exc}") from exc
+        raise HTTPException(status_code=410, detail=f"Checkpoint expired for '{thread_id}'.")
 
     with run.condition:
         run.status = "COMPLETED"
@@ -2395,6 +2520,15 @@ def download_applied_zip(thread_id: str) -> Response:
     receipt = APPLIED_RECEIPTS.get(thread_id)
     if not receipt:
         raise HTTPException(status_code=404, detail=f"No applied ZIP receipt found for '{thread_id}'.")
+    art_key = str(receipt.get("artifact_zip_key") or "")
+    if art_key:
+        blob = get_blob(art_key)
+        if blob:
+            return Response(
+                content=blob,
+                media_type="application/zip",
+                headers={"Content-Disposition": f'attachment; filename="aegis_{thread_id[:8]}_healed.zip"'},
+            )
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
         for rel, code in sorted((receipt.get("healed_files") or {}).items()):
