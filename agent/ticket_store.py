@@ -8,7 +8,19 @@ from pathlib import Path
 from typing import Any
 
 from agent.self_upgrade import enqueue_ticket_pattern, upsert_learned_pattern
-from agent.storage import resolve_data_subdir, resolve_storage_path
+from agent.storage import (
+    blob_media_type,
+    get_blob,
+    put_blob,
+    resolve_data_subdir,
+    resolve_storage_path,
+)
+from agent.db import (
+    get_ticket_row,
+    insert_ticket_row,
+    list_ticket_rows,
+    update_ticket_status_row,
+)
 
 MAX_SCREENSHOT_BYTES = 2 * 1024 * 1024
 ALLOWED_SCREENSHOT_EXTS = {".png", ".jpg", ".webp"}
@@ -164,14 +176,19 @@ def create_ticket(
     db_path: str | Path | None = None,
     data_dir: str | Path | None = None,
 ) -> dict[str, Any]:
-    """Validate optional screenshot, auto-diagnose, store ticket, and enqueue for Self-Upgrade."""
+    """Validate optional screenshot, store blob via storage.py, auto-diagnose, and store ticket in db.py."""
     ticket_id = f"tkt_{secrets.token_hex(5)}"
     files_list = [str(f) for f in (running_files or []) if str(f).strip()][:50]
+    custom_root = Path(db_path).resolve().parent if db_path is not None else data_dir
 
-    screenshot_path = ""
+    screenshot_key = ""
     if screenshot_bytes:
-        screenshot_path = save_ticket_screenshot(
-            ticket_id, screenshot_filename, screenshot_bytes, data_dir=data_dir
+        ext = detect_screenshot_ext(screenshot_filename, screenshot_bytes)
+        screenshot_key = put_blob(
+            f"tickets/{user_id}/{ticket_id}{ext}",
+            screenshot_bytes,
+            content_type=blob_media_type(f"shot{ext}"),
+            custom_dir=custom_root,
         )
 
     auto_diagnosis, initial_status = generate_auto_diagnosis(
@@ -184,38 +201,23 @@ def create_ticket(
         trace_tail=trace_tail,
     )
     created_at = _utc_now()
-    files_json = json.dumps(files_list)
-
-    conn = _connect(db_path)
-    try:
-        conn.execute(
-            """
-            INSERT INTO tickets (
-                ticket_id, user_id, category, demo_worked, has_pytest_asserts,
-                description, thread_id, failed_stage, running_files_json,
-                trace_tail, screenshot_path, auto_diagnosis, status, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                ticket_id,
-                user_id,
-                category.strip()[:80],
-                demo_worked.strip()[:40],
-                has_pytest_asserts.strip()[:60],
-                description.strip()[:4000],
-                thread_id.strip()[:80],
-                failed_stage.strip()[:80],
-                files_json,
-                (trace_tail or "")[-12000:],
-                screenshot_path,
-                auto_diagnosis,
-                initial_status,
-                created_at,
-            ),
-        )
-        conn.commit()
-    finally:
-        conn.close()
+    insert_ticket_row(
+        ticket_id=ticket_id,
+        user_id=user_id,
+        category=category.strip()[:80],
+        demo_worked=demo_worked.strip()[:40],
+        has_pytest_asserts=has_pytest_asserts.strip()[:60],
+        description=description.strip()[:4000],
+        thread_id=thread_id.strip()[:80],
+        failed_stage=failed_stage.strip()[:80],
+        running_files=files_list,
+        trace_tail=(trace_tail or "")[-12000:],
+        screenshot_key=screenshot_key,
+        auto_diagnosis=auto_diagnosis,
+        status=initial_status,
+        created_at=created_at,
+        custom_dir=custom_root,
+    )
 
     enqueue_ticket_pattern(
         ticket_id=ticket_id,
@@ -236,36 +238,38 @@ def create_ticket(
         "failed_stage": failed_stage.strip()[:80],
         "running_files": files_list,
         "trace_tail": (trace_tail or "")[-12000:],
-        "has_screenshot": bool(screenshot_path),
-        "screenshot_url": f"/api/tickets/{ticket_id}/screenshot" if screenshot_path else "",
+        "has_screenshot": bool(screenshot_key),
+        "screenshot_url": f"/api/tickets/{ticket_id}/screenshot" if screenshot_key else "",
         "auto_diagnosis": auto_diagnosis,
         "status": initial_status,
         "created_at": created_at,
     }
 
 
-def _row_to_ticket(row: sqlite3.Row) -> dict[str, Any]:
+def _row_to_ticket(row: dict[str, Any] | sqlite3.Row) -> dict[str, Any]:
+    r = dict(row)
     try:
-        files = json.loads(row["running_files_json"] or "[]")
+        files = json.loads(r.get("running_files_json") or "[]")
     except json.JSONDecodeError:
         files = []
-    has_shot = bool(row["screenshot_path"] and Path(row["screenshot_path"]).is_file())
+    shot_key = str(r.get("screenshot_key") or r.get("screenshot_path") or "")
+    has_shot = bool(shot_key)
     return {
-        "ticket_id": row["ticket_id"],
-        "user_id": row["user_id"],
-        "category": row["category"],
-        "demo_worked": row["demo_worked"],
-        "has_pytest_asserts": row["has_pytest_asserts"],
-        "description": row["description"],
-        "thread_id": row["thread_id"],
-        "failed_stage": row["failed_stage"],
+        "ticket_id": r["ticket_id"],
+        "user_id": r["user_id"],
+        "category": r["category"],
+        "demo_worked": r["demo_worked"],
+        "has_pytest_asserts": r["has_pytest_asserts"],
+        "description": r["description"],
+        "thread_id": r["thread_id"],
+        "failed_stage": r["failed_stage"],
         "running_files": files,
-        "trace_tail": row["trace_tail"],
+        "trace_tail": r["trace_tail"],
         "has_screenshot": has_shot,
-        "screenshot_url": f"/api/tickets/{row['ticket_id']}/screenshot" if has_shot else "",
-        "auto_diagnosis": row["auto_diagnosis"],
-        "status": row["status"],
-        "created_at": row["created_at"],
+        "screenshot_url": f"/api/tickets/{r['ticket_id']}/screenshot" if has_shot else "",
+        "auto_diagnosis": r["auto_diagnosis"],
+        "status": r["status"],
+        "created_at": r["created_at"],
     }
 
 
@@ -276,20 +280,29 @@ def list_user_tickets(
     db_path: str | Path | None = None,
 ) -> list[dict[str, Any]]:
     """Return tickets scoped strictly to user_id, newest first."""
-    conn = _connect(db_path)
-    try:
-        rows = conn.execute(
-            """
-            SELECT * FROM tickets
-            WHERE user_id = ?
-            ORDER BY created_at DESC
-            LIMIT ?
-            """,
-            (user_id, limit),
-        ).fetchall()
-    finally:
-        conn.close()
+    custom_root = Path(db_path).resolve().parent if db_path is not None else None
+    rows = list_ticket_rows(user_id, limit=limit, custom_dir=custom_root)
     return [_row_to_ticket(r) for r in rows]
+
+
+def get_ticket_screenshot_blob(
+    user_id: str,
+    ticket_id: str,
+    *,
+    db_path: str | Path | None = None,
+) -> tuple[bytes, str] | None:
+    """Return (bytes, content_type) if ticket is owned by user_id and blob exists."""
+    custom_root = Path(db_path).resolve().parent if db_path is not None else None
+    row = get_ticket_row(ticket_id, user_id=user_id, custom_dir=custom_root)
+    if not row:
+        return None
+    key = str(row.get("screenshot_key") or "")
+    if not key:
+        return None
+    data = get_blob(key, custom_dir=custom_root)
+    if not data:
+        return None
+    return data, blob_media_type(key)
 
 
 def get_ticket_screenshot_path(
@@ -298,18 +311,15 @@ def get_ticket_screenshot_path(
     *,
     db_path: str | Path | None = None,
 ) -> Path | None:
-    """Return screenshot Path if owned by user_id and file exists."""
-    conn = _connect(db_path)
-    try:
-        row = conn.execute(
-            "SELECT screenshot_path FROM tickets WHERE ticket_id = ? AND user_id = ?",
-            (ticket_id, user_id),
-        ).fetchone()
-    finally:
-        conn.close()
-    if not row or not row["screenshot_path"]:
+    """Legacy local file path helper for isolated unit tests."""
+    custom_root = Path(db_path).resolve().parent if db_path is not None else None
+    row = get_ticket_row(ticket_id, user_id=user_id, custom_dir=custom_root)
+    if not row or not row.get("screenshot_key"):
         return None
-    p = Path(row["screenshot_path"])
+    key = str(row["screenshot_key"])
+    from agent.storage import get_data_dir
+
+    p = (get_data_dir(custom_root) / "blobs" / key).resolve()
     return p if p.is_file() else None
 
 
@@ -320,27 +330,12 @@ def resolve_ticket(
     *,
     db_path: str | Path | None = None,
 ) -> dict[str, Any] | None:
-    """Mark a user's ticket as RESOLVED and optionally store the resolution in Self-Upgrade FTS5."""
-    conn = _connect(db_path)
-    try:
-        row = conn.execute(
-            "SELECT * FROM tickets WHERE ticket_id = ? AND user_id = ?",
-            (ticket_id, user_id),
-        ).fetchone()
-        if not row:
-            return None
-        conn.execute(
-            "UPDATE tickets SET status = 'RESOLVED' WHERE ticket_id = ? AND user_id = ?",
-            (ticket_id, user_id),
-        )
-        conn.commit()
-        updated = conn.execute(
-            "SELECT * FROM tickets WHERE ticket_id = ? AND user_id = ?",
-            (ticket_id, user_id),
-        ).fetchone()
-    finally:
-        conn.close()
-
+    """Mark a user's ticket RESOLVED and optionally feed resolution into Self-Upgrade memory."""
+    custom_root = Path(db_path).resolve().parent if db_path is not None else None
+    row = get_ticket_row(ticket_id, user_id=user_id, custom_dir=custom_root)
+    if not row:
+        return None
+    updated = update_ticket_status_row(ticket_id, "RESOLVED", user_id=user_id, custom_dir=custom_root)
     if resolution_note and resolution_note.strip():
         upsert_learned_pattern(
             source_type="ticket_resolution",
@@ -359,37 +354,25 @@ def list_all_tickets(
     db_path: str | Path | None = None,
 ) -> dict[str, Any]:
     """Return all tickets across all users for the Admin Ticket Inbox."""
-    conn = _connect(db_path)
-    try:
-        clean_filter = (status_filter or "").strip().upper()
-        if clean_filter in ("OPEN", "AUTO-TRIAGED", "RESOLVED"):
-            rows = conn.execute(
-                "SELECT * FROM tickets WHERE status = ? ORDER BY created_at DESC LIMIT ?",
-                (clean_filter, limit),
-            ).fetchall()
-        else:
-            rows = conn.execute(
-                "SELECT * FROM tickets ORDER BY created_at DESC LIMIT ?",
-                (limit,),
-            ).fetchall()
-
-        counts_rows = conn.execute(
-            "SELECT status, COUNT(*) AS cnt FROM tickets GROUP BY status"
-        ).fetchall()
-    finally:
-        conn.close()
-
+    custom_root = Path(db_path).resolve().parent if db_path is not None else None
+    clean_filter = (status_filter or "").strip().upper()
+    rows = list_ticket_rows(
+        None,
+        status_filter=clean_filter if clean_filter in ("OPEN", "AUTO-TRIAGED", "RESOLVED") else None,
+        limit=limit,
+        custom_dir=custom_root,
+    )
+    all_rows = list_ticket_rows(None, limit=1000, custom_dir=custom_root)
     counts = {"total": 0, "open": 0, "auto_triaged": 0, "resolved": 0}
-    for cr in counts_rows:
-        st = str(cr["status"] or "").upper()
-        n = int(cr["cnt"] or 0)
-        counts["total"] += n
+    for r in all_rows:
+        st = str(r.get("status") or "").upper()
+        counts["total"] += 1
         if st == "OPEN":
-            counts["open"] += n
+            counts["open"] += 1
         elif st == "AUTO-TRIAGED":
-            counts["auto_triaged"] += n
+            counts["auto_triaged"] += 1
         elif st == "RESOLVED":
-            counts["resolved"] += n
+            counts["resolved"] += 1
 
     tickets = []
     for row in rows:
@@ -403,23 +386,36 @@ def list_all_tickets(
     return {"counts": counts, "tickets": tickets}
 
 
+def get_any_ticket_screenshot_blob(
+    ticket_id: str,
+    *,
+    db_path: str | Path | None = None,
+) -> tuple[bytes, str] | None:
+    """Return (bytes, content_type) for any ticket (Admin Ticket Inbox)."""
+    custom_root = Path(db_path).resolve().parent if db_path is not None else None
+    row = get_ticket_row(ticket_id, custom_dir=custom_root)
+    if not row or not row.get("screenshot_key"):
+        return None
+    key = str(row["screenshot_key"])
+    data = get_blob(key, custom_dir=custom_root)
+    if not data:
+        return None
+    return data, blob_media_type(key)
+
+
 def get_any_ticket_screenshot_path(
     ticket_id: str,
     *,
     db_path: str | Path | None = None,
 ) -> Path | None:
-    """Return screenshot Path for any ticket (used by Admin Ticket Inbox)."""
-    conn = _connect(db_path)
-    try:
-        row = conn.execute(
-            "SELECT screenshot_path FROM tickets WHERE ticket_id = ?",
-            (ticket_id,),
-        ).fetchone()
-    finally:
-        conn.close()
-    if not row or not row["screenshot_path"]:
+    """Legacy local file path helper for any ticket."""
+    custom_root = Path(db_path).resolve().parent if db_path is not None else None
+    row = get_ticket_row(ticket_id, custom_dir=custom_root)
+    if not row or not row.get("screenshot_key"):
         return None
-    p = Path(row["screenshot_path"])
+    from agent.storage import get_data_dir
+
+    p = (get_data_dir(custom_root) / "blobs" / str(row["screenshot_key"])).resolve()
     return p if p.is_file() else None
 
 
@@ -429,27 +425,12 @@ def admin_resolve_ticket(
     *,
     db_path: str | Path | None = None,
 ) -> dict[str, Any] | None:
-    """Mark any ticket RESOLVED by admin and feed optional resolution note to Self-Upgrade FTS5."""
-    conn = _connect(db_path)
-    try:
-        row = conn.execute(
-            "SELECT * FROM tickets WHERE ticket_id = ?",
-            (ticket_id,),
-        ).fetchone()
-        if not row:
-            return None
-        conn.execute(
-            "UPDATE tickets SET status = 'RESOLVED' WHERE ticket_id = ?",
-            (ticket_id,),
-        )
-        conn.commit()
-        updated = conn.execute(
-            "SELECT * FROM tickets WHERE ticket_id = ?",
-            (ticket_id,),
-        ).fetchone()
-    finally:
-        conn.close()
-
+    """Mark any ticket RESOLVED by admin and feed optional resolution note to Self-Upgrade memory."""
+    custom_root = Path(db_path).resolve().parent if db_path is not None else None
+    row = get_ticket_row(ticket_id, custom_dir=custom_root)
+    if not row:
+        return None
+    updated = update_ticket_status_row(ticket_id, "RESOLVED", custom_dir=custom_root)
     if resolution_note and resolution_note.strip():
         upsert_learned_pattern(
             source_type="admin_ticket_resolution",

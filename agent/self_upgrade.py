@@ -18,6 +18,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from agent.db import (
+    db_backend_mode,
+    search_learned_fixes_rows,
+    upsert_learned_fix_row,
+)
 from agent.storage import resolve_storage_path
 
 ZIP_UPLOAD_MAX_BYTES = 250 * 1024 * 1024
@@ -260,6 +265,18 @@ def upsert_learned_pattern(
                 (pid, source_type, sig, ast_pat, rc, diff, str(new_count), now),
             )
             conn.commit()
+            try:
+                upsert_learned_fix_row(
+                    pattern_id=pid,
+                    source_type=source_type,
+                    error_signature=sig,
+                    ast_pattern=ast_pat,
+                    root_cause=rc,
+                    verified_diff=diff,
+                    custom_dir=Path(db_path).resolve().parent if db_path is not None else None,
+                )
+            except Exception:
+                pass
             return pid
 
         pid = f"pat_{secrets.token_hex(5)}"
@@ -282,6 +299,18 @@ def upsert_learned_pattern(
             (pid, source_type, sig, ast_pat, rc, diff, now),
         )
         conn.commit()
+        try:
+            upsert_learned_fix_row(
+                pattern_id=pid,
+                source_type=source_type,
+                error_signature=sig,
+                ast_pattern=ast_pat,
+                root_cause=rc,
+                verified_diff=diff,
+                custom_dir=Path(db_path).resolve().parent if db_path is not None else None,
+            )
+        except Exception:
+            pass
         return pid
     finally:
         conn.close()
@@ -292,7 +321,25 @@ def search_learned_patterns(
     limit: int = 3,
     db_path: str | Path | None = None,
 ) -> list[dict[str, Any]]:
-    """Query learned_fixes_fts for top matching historical fix patterns."""
+    """Query learned_fixes (Postgres TSVECTOR or SQLite FTS5) for closest fix patterns."""
+    if db_path is None and db_backend_mode() == "postgres":
+        try:
+            pg_rows = search_learned_fixes_rows(query_text, limit=limit)
+            if pg_rows:
+                return [
+                    {
+                        "pattern_id": r["pattern_id"],
+                        "source_type": r["source_type"],
+                        "error_type": r["error_signature"],
+                        "ast_pattern": r["ast_pattern"],
+                        "root_cause": r["root_cause"],
+                        "fix_pattern": (r.get("verified_diff") or r["root_cause"])[:320],
+                        "approved_count": int(r.get("approved_count") or 1),
+                    }
+                    for r in pg_rows
+                ]
+        except Exception:
+            pass
     fts_expr = _sanitize_fts_query(query_text)
     if not fts_expr:
         return []

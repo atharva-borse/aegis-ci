@@ -10,6 +10,15 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from agent.db import (
+    clear_debug_sessions_for_user,
+    delete_debug_session_row,
+    get_debug_session_detail_row,
+    list_debug_sessions_rows,
+    save_research_report_row,
+    update_debug_session_row,
+    upsert_debug_session_row,
+)
 from agent.storage import get_data_dir
 
 USER_ID_RE = re.compile(r"^usr_[a-f0-9]{16}$")
@@ -175,6 +184,16 @@ def create_debug_session(
     now = _utc_now()
 
     with _DB_LOCK:
+        upsert_debug_session_row(
+            debug_id=resolved_debug_id,
+            user_id=resolved_user,
+            thread_id=thread_id,
+            scenario_id=scenario_id,
+            original_code=original_code,
+            original_tests=original_tests,
+            status=status,
+            custom_dir=data_dir,
+        )
         conn = _connect(resolved_user, data_dir=data_dir)
         try:
             conn.execute(
@@ -229,6 +248,18 @@ def save_deep_research(
     now = _utc_now()
 
     with _DB_LOCK:
+        save_research_report_row(
+            research_id=resolved_research_id,
+            debug_id=debug_id,
+            user_id=resolved_user,
+            failure_category=failure_category,
+            root_cause_summary=root_cause_summary,
+            ast_symbols=ast_symbols,
+            recalled_patterns=recalled_patterns,
+            edge_case_risks=edge_case_risks,
+            recommended_strategy=recommended_strategy,
+            custom_dir=data_dir,
+        )
         conn = _connect(resolved_user, data_dir=data_dir)
         try:
             conn.execute(
@@ -263,15 +294,30 @@ def update_debug_result(
     debug_id: str,
     *,
     healed_code: str | None = None,
+    healed_files: dict[str, str] | None = None,
     unified_diff: str | None = None,
     status: str | None = None,
     test_integrity: str | None = None,
     confidence_score: int | None = None,
+    artifact_zip_key: str | None = None,
     data_dir: str | Path | None = None,
 ) -> None:
     """Update a debug_sessions row with intermediate or terminal results."""
     if not is_valid_user_id(user_id) or not (debug_id and DEBUG_ID_RE.fullmatch(debug_id)):
         return
+
+    update_debug_session_row(
+        user_id.strip(),
+        debug_id,
+        healed_code=healed_code,
+        healed_files=healed_files,
+        unified_diff=unified_diff,
+        status=status,
+        test_integrity=test_integrity,
+        confidence_score=confidence_score,
+        artifact_zip_key=artifact_zip_key,
+        custom_dir=data_dir,
+    )
 
     fields: list[str] = ["updated_at = ?"]
     values: list[Any] = [_utc_now()]
@@ -369,23 +415,25 @@ def delete_debug_session(
     if not DEBUG_ID_RE.fullmatch(cleaned_debug):
         return False
     db_path = _resolve_user_db_path(user_id, data_dir=data_dir, create_dir=False)
-    if not db_path.is_file():
-        return False
     with _DB_LOCK:
-        conn = _connect(user_id.strip(), data_dir=data_dir)
-        try:
-            conn.execute(
-                "DELETE FROM deep_research_reports WHERE debug_id = ?",
-                (cleaned_debug,),
-            )
-            cur = conn.execute(
-                "DELETE FROM debug_sessions WHERE debug_id = ?",
-                (cleaned_debug,),
-            )
-            conn.commit()
-            return cur.rowcount > 0
-        finally:
-            conn.close()
+        deleted_v2 = delete_debug_session_row(user_id.strip(), cleaned_debug, custom_dir=data_dir)
+        deleted_local = False
+        if db_path.is_file():
+            conn = _connect(user_id.strip(), data_dir=data_dir)
+            try:
+                conn.execute(
+                    "DELETE FROM deep_research_reports WHERE debug_id = ?",
+                    (cleaned_debug,),
+                )
+                cur = conn.execute(
+                    "DELETE FROM debug_sessions WHERE debug_id = ?",
+                    (cleaned_debug,),
+                )
+                conn.commit()
+                deleted_local = cur.rowcount > 0
+            finally:
+                conn.close()
+        return deleted_v2 or deleted_local
 
 
 def clear_user_history(
@@ -397,17 +445,19 @@ def clear_user_history(
     if not is_valid_user_id(user_id):
         return 0
     db_path = _resolve_user_db_path(user_id, data_dir=data_dir, create_dir=False)
-    if not db_path.is_file():
-        return 0
     with _DB_LOCK:
-        conn = _connect(user_id.strip(), data_dir=data_dir)
-        try:
-            conn.execute("DELETE FROM deep_research_reports")
-            cur = conn.execute("DELETE FROM debug_sessions")
-            conn.commit()
-            return int(cur.rowcount or 0)
-        finally:
-            conn.close()
+        cleared_v2 = clear_debug_sessions_for_user(user_id.strip(), custom_dir=data_dir)
+        cleared_local = 0
+        if db_path.is_file():
+            conn = _connect(user_id.strip(), data_dir=data_dir)
+            try:
+                conn.execute("DELETE FROM deep_research_reports")
+                cur = conn.execute("DELETE FROM debug_sessions")
+                conn.commit()
+                cleared_local = int(cur.rowcount or 0)
+            finally:
+                conn.close()
+        return max(cleared_v2, cleared_local)
 
 
 def _connect_accounts(data_dir: str | Path | None = None) -> sqlite3.Connection:
@@ -556,11 +606,13 @@ def list_user_sessions(
     """List recent debug_id sessions strictly for user_id without creating new DB files."""
     if not is_valid_user_id(user_id):
         return []
+    safe_limit = max(1, min(int(limit), 100))
+    v2_rows = list_debug_sessions_rows(user_id.strip(), limit=safe_limit, custom_dir=data_dir)
+    if v2_rows:
+        return v2_rows
     db_path = _resolve_user_db_path(user_id, data_dir=data_dir, create_dir=False)
     if not db_path.is_file():
         return []
-
-    safe_limit = max(1, min(int(limit), 100))
     with _DB_LOCK:
         conn = _connect(user_id.strip(), data_dir=data_dir)
         try:
@@ -618,6 +670,9 @@ def get_debug_detail(
     cleaned_debug = (debug_id or "").strip()
     if not DEBUG_ID_RE.fullmatch(cleaned_debug):
         return None
+    detail = get_debug_session_detail_row(user_id.strip(), cleaned_debug, custom_dir=data_dir)
+    if detail:
+        return detail
     db_path = _resolve_user_db_path(user_id, data_dir=data_dir, create_dir=False)
     if not db_path.is_file():
         return None
