@@ -9,3 +9,4 @@ python-multipart
 psycopg[binary]
 psycopg_pool
 boto3
+modal>=1.0.0
