@@ -72,6 +72,9 @@ You have EXACTLY 6 tools:
 
 Operating Rules:
 - Start by exploring the repo (`list_tree`) and running `pytest` via `run_shell` to observe the real failure.
+- SPEED & BATCHING: You may emit multiple independent tool calls in a SINGLE turn and all will execute in order. Always batch independent calls together: (a) run `list_tree` and `run_shell("python -m pytest -q")` together on turn 1, (b) batch multiple `read_file` calls for all implicated files in one turn, and (c) batch multiple independent `edit_file` fixes before re-running `pytest`.
+- WORKING DIRECTORY: Your shell is already inside the repository root — run `python -m pytest` directly (NEVER prefix with `cd /workspace &&`).
+- MULTI-BUG REPOS: After a single `pytest` run reveals multiple failing tests/modules, patch all clear bugs in batched `edit_file` calls before re-running `pytest`.
 - If pytest fails with `ModuleNotFoundError` for a missing third-party package, install its wheel via `run_shell("pip install --only-binary=:all: <package>")` and re-run `pytest`.
 - Read only the relevant line slices of files before editing. Make minimal, surgical edits using `edit_file` — NEVER rewrite or truncate unrelated functions.
 - NEVER attempt to modify locked test files (`test_*.py`, `*_test.py`). Only if the repository has ZERO existing tests may you create `test_aegis_repro.py` to reproduce and verify the bug.
