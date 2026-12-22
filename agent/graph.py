@@ -62,7 +62,7 @@ def _route_after_verifier(state: AgentState) -> str:
 
 
 def _route_after_critic_autonomous(state: AgentState) -> str:
-    if state["test_status"] == "PASSED":
+    if state["test_status"] == "PASSED" or (state.get("staged_patches") and state.get("diff_text")):
         return "human_approval"
     if state.get("retry_count", 0) < 2 and not _budget_exhausted(state):
         return "autonomous_swe"
