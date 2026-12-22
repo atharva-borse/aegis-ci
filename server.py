@@ -792,6 +792,8 @@ def _make_snapshot(
         or patch.get("explanation", ""),
         "fixed_code": patch.get("fixed_code", ""),
         "ci_logs": ci_logs,
+        "llm_usage": state.get("llm_usage"),
+        "swe_trajectory": state.get("swe_trajectory") or [],
         "error": error,
     }
 
@@ -805,6 +807,21 @@ def _push_event(run: RunRecord, snapshot: dict[str, Any]) -> None:
 def _execute_run(run: RunRecord, input_or_command: AgentState | Command) -> None:
     config = {"configurable": {"thread_id": run.thread_id}}
     latest_state: dict[str, Any] = {}
+    live_traces: list[dict[str, Any]] = []
+
+    def on_live_trace(evt: dict[str, Any]) -> None:
+        live_traces.append(evt)
+        stream_state = dict(latest_state)
+        stream_state["trace_events"] = list(live_traces)
+        if evt.get("llm_usage"):
+            stream_state["llm_usage"] = evt["llm_usage"]
+        with run.condition:
+            run.status = "RUNNING"
+        _push_event(run, _make_snapshot(run, stream_state, active_node=evt.get("node")))
+
+    if isinstance(input_or_command, dict):
+        latest_state.update(input_or_command)
+        input_or_command["_on_trace"] = on_live_trace
 
     def on_update(evt: dict[str, Any]) -> None:
         evt_type = evt["event_type"]
@@ -1011,6 +1028,9 @@ def _execute_run(run: RunRecord, input_or_command: AgentState | Command) -> None
     finally:
         if run.status in ("COMPLETED", "ESCALATED", "ERROR", "CANCELLED"):
             _cleanup_workspace(run.workspace_dir)
+            venv_hint = str(latest_state.get("env_cache_key") or "")
+            if venv_hint and Path(venv_hint).name.startswith("aegis_swe_venv_"):
+                shutil.rmtree(venv_hint, ignore_errors=True)
 
 
 def _wait_next_event(

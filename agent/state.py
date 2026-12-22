@@ -33,11 +33,14 @@ class AgentState(TypedDict):
     memory_hits: list[dict[str, Any]]
     critic_report: dict[str, Any] | None
     safety_report: dict[str, Any] | None
-    test_status: Literal["PENDING", "PASSED", "FAILED", "NEXT_TARGET", "UNFIXABLE_ENV"]
+    test_status: Literal["PENDING", "PASSED", "VERIFIED", "FAILED", "NEXT_TARGET", "UNFIXABLE_ENV"]
     retry_count: int
     approved: bool | None
     final_status: str
     escalation_reason: str
     escalation_tail: str
     started_at: float
+    llm_usage: dict[str, Any]
+    swe_trajectory: list[dict[str, Any]]
+    verification_command: str
     trace_events: Annotated[list[dict[str, Any]], operator.add]

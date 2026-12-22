@@ -2872,6 +2872,9 @@ def escalate_node(state: AgentState) -> dict[str, Any]:
     if state.get("approved") is False:
         final_status = "REJECTED_BY_HUMAN"
         summary = "Escalated: patch rejected by human reviewer"
+    elif state.get("final_status") in ("ESCALATED_MAX_TURNS", "ESCALATED_TIME_BUDGET") and state.get("escalation_reason"):
+        final_status = str(state["final_status"])
+        summary = str(state["escalation_reason"])
     elif state.get("test_status") == "UNFIXABLE_ENV":
         final_status = "ESCALATED_ENV_DEPENDENCY"
         last_triage = next(
@@ -2899,7 +2902,7 @@ def escalate_node(state: AgentState) -> dict[str, Any]:
         summary = f"Escalated: failed after {state.get('retry_count', 0)} retries"
 
     tail_lines = (state.get("ci_logs") or "").strip().splitlines()[-30:]
-    escalation_tail = "\n".join(tail_lines)
+    escalation_tail = state.get("escalation_tail") or "\n".join(tail_lines)
     classify_and_record_failure(f"{final_status}\n{summary}\n{escalation_tail}")
 
     test_hashes = state.get("test_hashes") or {}

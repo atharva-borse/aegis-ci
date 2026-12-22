@@ -86,7 +86,10 @@ class SqliteCheckpointer:
         interrupt_payload: Any = None,
     ) -> None:
         """Persist or overwrite the checkpoint for thread_id."""
-        state_json = json.dumps(state)
+        serializable_state = {
+            k: v for k, v in state.items() if not str(k).startswith("_")
+        }
+        state_json = json.dumps(serializable_state)
         interrupt_json = (
             json.dumps(interrupt_payload) if interrupt_payload is not None else None
         )

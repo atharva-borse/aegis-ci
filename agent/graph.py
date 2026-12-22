@@ -1,7 +1,9 @@
+import os
 import time
 from collections.abc import Generator
 from contextlib import contextmanager
 
+from agent.autonomous_engine import autonomous_swe_node
 from agent.engine import END, CompiledGraph, SqliteCheckpointer, StateGraph
 from agent.nodes import (
     critic_node,
@@ -18,12 +20,27 @@ from agent.storage import resolve_storage_path
 
 DEFAULT_DB_PATH = resolve_storage_path("AEGIS_CHECKPOINTS_DB", "checkpoints.db")
 MAX_RETRIES = 3
-MAX_HEAL_BUDGET_SECONDS = 85.0
+MAX_HEAL_BUDGET_SECONDS = float(os.getenv("AEGIS_SWE_MAX_WALL_TIME_SEC", "180.0"))
+
+
+def engine_mode() -> str:
+    """Return 'autonomous' (default ReAct SWE loop) or 'legacy' (classic 7-node pipeline)."""
+    raw = os.getenv("AEGIS_ENGINE_MODE", "autonomous").strip().lower()
+    return "legacy" if raw == "legacy" else "autonomous"
 
 
 def _budget_exhausted(state: AgentState) -> bool:
     started = float(state.get("started_at") or 0.0)
     return bool(started and (time.time() - started) > MAX_HEAL_BUDGET_SECONDS)
+
+
+def _route_after_autonomous_swe(state: AgentState) -> str:
+    status = state.get("test_status")
+    if status == "PASSED":
+        return "finalize"
+    if status == "VERIFIED":
+        return "critic"
+    return "escalate"
 
 
 def _route_after_triage(state: AgentState) -> str:
@@ -44,7 +61,15 @@ def _route_after_verifier(state: AgentState) -> str:
     return "escalate"
 
 
-def _route_after_critic(state: AgentState) -> str:
+def _route_after_critic_autonomous(state: AgentState) -> str:
+    if state["test_status"] == "PASSED":
+        return "human_approval"
+    if state.get("retry_count", 0) < 2 and not _budget_exhausted(state):
+        return "autonomous_swe"
+    return "escalate"
+
+
+def _route_after_critic_legacy(state: AgentState) -> str:
     if state["test_status"] == "PASSED":
         return "human_approval"
     if state.get("retry_count", 0) < MAX_RETRIES and not _budget_exhausted(state):
@@ -58,46 +83,79 @@ def _route_after_approval(state: AgentState) -> str:
     return "escalate"
 
 
-def build_graph(checkpointer: SqliteCheckpointer | None = None) -> CompiledGraph:
-    """Build and compile the 7-stage CI/CD failure healer StateGraph."""
+def build_graph(
+    checkpointer: SqliteCheckpointer | None = None,
+    *,
+    mode: str | None = None,
+) -> CompiledGraph:
+    """Build and compile the AegisCI StateGraph (Autonomous SWE Engine by default)."""
+    active_mode = (mode or engine_mode()).strip().lower()
     builder = StateGraph(AgentState)
 
-    builder.add_node("triage", triage_node)
-    builder.add_node("researcher", researcher_node)
-    builder.add_node("patcher", patcher_node)
-    builder.add_node("verifier", verifier_node)
-    builder.add_node("critic", critic_node)
-    builder.add_node("human_approval", human_approval_node)
-    builder.add_node("finalize", finalize_node)
-    builder.add_node("escalate", escalate_node)
+    if active_mode == "legacy":
+        builder.add_node("triage", triage_node)
+        builder.add_node("researcher", researcher_node)
+        builder.add_node("patcher", patcher_node)
+        builder.add_node("verifier", verifier_node)
+        builder.add_node("critic", critic_node)
+        builder.add_node("human_approval", human_approval_node)
+        builder.add_node("finalize", finalize_node)
+        builder.add_node("escalate", escalate_node)
 
-    builder.set_entry_point("triage")
-    builder.add_conditional_edges(
-        "triage",
-        _route_after_triage,
-        {"finalize": "finalize", "researcher": "researcher", "escalate": "escalate"},
-    )
-    builder.add_edge("researcher", "patcher")
-    builder.add_edge("patcher", "verifier")
-    builder.add_conditional_edges(
-        "verifier",
-        _route_after_verifier,
-        {
-            "critic": "critic",
-            "researcher": "researcher",
-            "patcher": "patcher",
-            "escalate": "escalate",
-        },
-    )
-    builder.add_conditional_edges(
-        "critic",
-        _route_after_critic,
-        {
-            "human_approval": "human_approval",
-            "patcher": "patcher",
-            "escalate": "escalate",
-        },
-    )
+        builder.set_entry_point("triage")
+        builder.add_conditional_edges(
+            "triage",
+            _route_after_triage,
+            {"finalize": "finalize", "researcher": "researcher", "escalate": "escalate"},
+        )
+        builder.add_edge("researcher", "patcher")
+        builder.add_edge("patcher", "verifier")
+        builder.add_conditional_edges(
+            "verifier",
+            _route_after_verifier,
+            {
+                "critic": "critic",
+                "researcher": "researcher",
+                "patcher": "patcher",
+                "escalate": "escalate",
+            },
+        )
+        builder.add_conditional_edges(
+            "critic",
+            _route_after_critic_legacy,
+            {
+                "human_approval": "human_approval",
+                "patcher": "patcher",
+                "escalate": "escalate",
+            },
+        )
+    else:
+        builder.add_node("autonomous_swe", autonomous_swe_node)
+        builder.add_node("critic", critic_node)
+        builder.add_node("human_approval", human_approval_node)
+        builder.add_node("finalize", finalize_node)
+        builder.add_node("escalate", escalate_node)
+
+        builder.set_entry_point("autonomous_swe")
+        builder.add_conditional_edges(
+            "autonomous_swe",
+            _route_after_autonomous_swe,
+            {
+                "finalize": "finalize",
+                "critic": "critic",
+                "escalate": "escalate",
+            },
+        )
+        builder.add_conditional_edges(
+            "critic",
+            _route_after_critic_autonomous,
+            {
+                "human_approval": "human_approval",
+                "autonomous_swe": "autonomous_swe",
+                "escalate": "escalate",
+            },
+        )
+
     builder.add_conditional_edges(
         "human_approval",
         _route_after_approval,
@@ -112,8 +170,10 @@ def build_graph(checkpointer: SqliteCheckpointer | None = None) -> CompiledGraph
 @contextmanager
 def open_compiled_graph(
     db_path: str | None = None,
+    *,
+    mode: str | None = None,
 ) -> Generator[CompiledGraph, None, None]:
     """Open SqliteCheckpointer and yield a compiled graph bound to checkpoints.db."""
     resolved = str(db_path) if db_path is not None else resolve_storage_path("AEGIS_CHECKPOINTS_DB", "checkpoints.db")
     with SqliteCheckpointer.from_conn_string(resolved) as checkpointer:
-        yield build_graph(checkpointer=checkpointer)
+        yield build_graph(checkpointer=checkpointer, mode=mode)
