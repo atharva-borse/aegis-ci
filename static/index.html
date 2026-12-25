@@ -574,9 +574,14 @@
                   </div>
 
                   <div class="code-surface rounded-xl overflow-hidden">
-                    <div class="px-3.5 py-2 bg-[#161B22] border-b border-[#242B35] flex items-center justify-between">
+                    <div class="px-3.5 py-2 bg-[#161B22] border-b border-[#242B35] flex items-center justify-between gap-2 flex-wrap">
                       <span class="text-[11px] font-mono text-slate-300">Unified Diff</span>
-                      <span id="diff-file-hint" class="text-[11px] font-mono text-slate-400"></span>
+                      <div class="flex items-center gap-2">
+                        <span id="diff-file-hint" class="text-[11px] font-mono text-slate-400"></span>
+                        <button type="button" id="hitl-download-fixed-btn" class="hidden px-2.5 py-0.5 rounded-full bg-[#1F845A] hover:bg-[#216E4E] text-[10px] font-mono font-semibold text-white transition cursor-pointer">
+                          Download solution.py
+                        </button>
+                      </div>
                     </div>
                     <pre id="hitl-diff" class="p-3.5 text-xs font-mono overflow-x-auto leading-relaxed"></pre>
                   </div>
@@ -602,6 +607,9 @@
                       <span id="final-score-pill" class="hidden px-3 py-0.5 rounded-full text-[11px] font-mono font-bold bg-[#E9F2FF] text-[#1868DB] border border-[#CCE0FF]"></span>
                     </div>
                     <div class="flex flex-wrap items-center gap-2">
+                      <button id="download-fixed-btn" class="hidden px-3 py-1 rounded-full bg-[#DCFFF1] hover:bg-[#BAF3DB] text-[11px] font-mono font-semibold text-[#1F845A] border border-[#BAF3DB] transition cursor-pointer">
+                        Download solution.py
+                      </button>
                       <button id="copy-fixed-btn" class="hidden px-3 py-1 rounded-full bg-[#DCFFF1] hover:bg-[#BAF3DB] text-[11px] font-mono font-semibold text-[#1F845A] border border-[#BAF3DB] transition cursor-pointer">
                         Copy Fixed Code
                       </button>
@@ -1522,6 +1530,8 @@
     const finalOutput = document.getElementById("final-output");
     const copyThreadBtn = document.getElementById("copy-thread-btn");
     const copyFixedBtn = document.getElementById("copy-fixed-btn");
+    const downloadFixedBtn = document.getElementById("download-fixed-btn");
+    const hitlDownloadFixedBtn = document.getElementById("hitl-download-fixed-btn");
     const downloadPatchBtn = document.getElementById("download-patch-btn");
 
     const customCodeInput = document.getElementById("custom-code-input");
@@ -2034,6 +2044,11 @@
         hitlPanel.classList.remove("hidden");
         hitlTargetBadge.textContent = snapshot.target_file || "Awaiting Decision";
         diffFileHint.textContent = snapshot.target_file || "";
+        const healedName = (snapshot.target_file || latestTargetFile || "solution.py").split("/").pop() || "solution.py";
+        if (hitlDownloadFixedBtn) {
+          hitlDownloadFixedBtn.textContent = `Download ${healedName}`;
+          hitlDownloadFixedBtn.classList.toggle("hidden", !latestFixedCode);
+        }
         hitlExplanation.textContent = snapshot.explanation || "";
         renderSafetyCard(snapshot.safety_report);
         renderDiff(snapshot.diff_text || "");
@@ -2053,6 +2068,11 @@
         renderFinalScoreCard(snapshot.safety_report);
         finalOutput.textContent = snapshot.ci_logs || "All tests passed.";
         document.getElementById("final-ticket-btn")?.classList.add("hidden");
+        const healedName = (latestTargetFile || "solution.py").split("/").pop() || "solution.py";
+        if (downloadFixedBtn) {
+          downloadFixedBtn.textContent = `Download ${healedName}`;
+          downloadFixedBtn.classList.toggle("hidden", !latestFixedCode);
+        }
         copyFixedBtn.classList.toggle("hidden", !latestFixedCode);
         downloadPatchBtn.classList.toggle("hidden", !latestDiffText);
         runBtn.disabled = false;
@@ -2071,6 +2091,7 @@
         finalOutput.textContent =
           `Status: ${snapshot.final_status}${reasonLine}${autoTicketLine}\nRetries used: ${snapshot.retry_count}/3\n\nLatest pytest output:\n${tailBlock}`;
         document.getElementById("final-ticket-btn")?.classList.remove("hidden");
+        if (downloadFixedBtn) downloadFixedBtn.classList.add("hidden");
         copyFixedBtn.classList.add("hidden");
         downloadPatchBtn.classList.add("hidden");
         runBtn.disabled = false;
@@ -2085,6 +2106,7 @@
         renderFinalScoreCard(null);
         finalOutput.textContent = snapshot.escalation_reason || snapshot.error || "Unexpected execution error.";
         document.getElementById("final-ticket-btn")?.classList.remove("hidden");
+        if (downloadFixedBtn) downloadFixedBtn.classList.add("hidden");
         copyFixedBtn.classList.add("hidden");
         downloadPatchBtn.classList.add("hidden");
         runBtn.disabled = false;
@@ -2568,7 +2590,15 @@
           if (data.unified_diff) latestDiffText = data.unified_diff;
           if (data.healed_files && Object.keys(data.healed_files).length) {
             latestFixedCode = Object.values(data.healed_files)[0];
+            latestTargetFile = Object.keys(data.healed_files)[0] || latestTargetFile || "solution.py";
           }
+          const healedName = (latestTargetFile || "solution.py").split("/").pop() || "solution.py";
+          if (downloadFixedBtn) {
+            downloadFixedBtn.textContent = `Download ${healedName}`;
+            downloadFixedBtn.classList.toggle("hidden", !latestFixedCode);
+          }
+          copyFixedBtn.classList.toggle("hidden", !latestFixedCode);
+          downloadPatchBtn.classList.toggle("hidden", !latestDiffText);
           const card = document.createElement("div");
           card.className = "rounded-xl border border-[#BAF3DB] bg-[#F8FDFB] p-3 text-xs space-y-1";
           card.innerHTML = `<div class="flex items-center justify-between"><span class="font-mono font-semibold text-[#1F845A]">finalize · APPLIED</span><span class="font-mono text-[10px] text-[#505258]">SHA-256 ${data.sha256_verified ? "VERIFIED" : "CHECKED"}</span></div><div class="text-[11px] text-[#44546F]">Patched ${(data.files_patched || []).join(", ")} | FTS5 Pattern: ${data.learned_pattern_id || "synced"}</div>`;
@@ -2668,6 +2698,19 @@
       copyFixedBtn.textContent = "Copied!";
       setTimeout(() => (copyFixedBtn.textContent = "Copy Fixed Code"), 1500);
     });
+    function triggerFixedFileDownload() {
+      if (!latestFixedCode) return;
+      const healedName = (latestTargetFile || "solution.py").split("/").pop() || "solution.py";
+      const blob = new Blob([latestFixedCode], { type: "text/x-python;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = healedName;
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+    if (downloadFixedBtn) downloadFixedBtn.addEventListener("click", triggerFixedFileDownload);
+    if (hitlDownloadFixedBtn) hitlDownloadFixedBtn.addEventListener("click", triggerFixedFileDownload);
     downloadPatchBtn.addEventListener("click", () => {
       if (!latestDiffText) return;
       const blob = new Blob([latestDiffText], { type: "text/plain;charset=utf-8" });
