@@ -62,10 +62,14 @@ def _scan_ast(
         elif isinstance(node, ast.Call):
             if isinstance(node.func, ast.Name) and node.func.id in blocked_calls:
                 return f"Blocked dangerous call '{node.func.id}()' in {filename}."
-            if isinstance(node.func, ast.Attribute) and node.func.attr in (
-                blocked_calls | BLOCKED_ATTRS
-            ):
-                return f"Blocked dangerous call '.{node.func.attr}()' in {filename}."
+            if isinstance(node.func, ast.Attribute):
+                is_re_compile = (
+                    node.func.attr == "compile"
+                    and isinstance(node.func.value, ast.Name)
+                    and node.func.value.id == "re"
+                )
+                if not is_re_compile and node.func.attr in (blocked_calls | BLOCKED_ATTRS):
+                    return f"Blocked dangerous call '.{node.func.attr}()' in {filename}."
         elif isinstance(node, ast.Name):
             if node.id in blocked_calls:
                 return f"Blocked dangerous builtin '{node.id}' in {filename}."
