@@ -377,6 +377,7 @@ class IsolatedWorkspaceSandbox:
         self.inspected_files: list[str] = []
         self.edited_files: list[str] = []
         self.last_command_output: str = ""
+        self._modal_session: Any = None
 
         self._owns_venv = False
         self.venv_dir: Path | None = None
@@ -385,6 +386,14 @@ class IsolatedWorkspaceSandbox:
         else:
             self.venv_dir, self.venv_python = self._provision_isolated_venv()
             self._owns_venv = self.venv_dir is not None
+
+    def close(self) -> None:
+        if getattr(self, "_modal_session", None) is not None:
+            try:
+                self._modal_session.close()
+            except Exception:
+                pass
+            self._modal_session = None
 
     def _provision_isolated_venv(self) -> tuple[Path | None, str]:
         base_py, _ = resolve_base_python()
@@ -604,6 +613,8 @@ class IsolatedWorkspaceSandbox:
                         return f"ERROR: SyntaxError in {rel} (line {exc.lineno}): {exc.msg} — file not created."
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_text(candidate_text, encoding="utf-8")
+                if getattr(self, "_modal_session", None) is not None:
+                    self._modal_session.sync_file(rel, candidate_text)
                 return f"OK: Created synthetic repro test '{rel}' ({len(candidate_text.splitlines())} lines)."
             return f"ERROR: File not found: '{rel}'"
 
@@ -646,6 +657,9 @@ class IsolatedWorkspaceSandbox:
                     f"{exc.msg}. Change was auto-reverted."
                 )
 
+        if getattr(self, "_modal_session", None) is not None:
+            self._modal_session.sync_file(rel, updated_text)
+
         if rel not in self.edited_files and not allow_repro_create:
             self.edited_files.append(rel)
         self._record_inspected(rel)
@@ -680,28 +694,37 @@ class IsolatedWorkspaceSandbox:
         clamped_timeout = max(1, min(MAX_SHELL_TIMEOUT_SEC, int(timeout or MAX_SHELL_TIMEOUT_SEC)))
         
         try:
-            from agent.sandbox_runner import get_sandbox_runner, sandbox_runner_mode
+            from agent.sandbox_runner import ModalSandboxSession, get_sandbox_runner, sandbox_runner_mode
             if sandbox_runner_mode() == "modal":
-                runner = get_sandbox_runner()
                 is_pip = ("pip" in argv and "install" in argv)
                 modal_argv = list(argv)
                 if modal_argv and modal_argv[0].lower().endswith(("python", "python3", "python.exe")):
                     modal_argv[0] = "python"
                 import shlex
                 modal_cmd = " ".join(shlex.quote(a) for a in modal_argv)
-                sres = runner.run_command(
-                    self.repo_dir,
-                    modal_cmd,
-                    timeout=clamped_timeout,
-                    allow_network=is_pip,
-                )
+                if is_pip:
+                    sres = get_sandbox_runner().run_command(
+                        self.repo_dir,
+                        modal_cmd,
+                        timeout=clamped_timeout,
+                        allow_network=True,
+                    )
+                else:
+                    if self._modal_session is None:                        
+                        sess = ModalSandboxSession(
+                            self.repo_dir,
+                            timeout=max(180, int(MAX_WALL_TIME_SEC)),
+                        )
+                        sess.start(allow_dep_install=self.allow_dep_install)
+                        self._modal_session = sess
+                    sres = self._modal_session.run_command(modal_cmd, timeout=clamped_timeout)
                 combined = ((sres.stdout or "") + "\n" + (sres.stderr or "")).strip()
                 if len(combined) > MAX_SHELL_OUTPUT_CHARS:
                     combined = "... [truncated] ...\n" + combined[-MAX_SHELL_OUTPUT_CHARS:]
                 self.last_command_output = combined
                 return int(sres.exit_code), combined or "(no output)"
         except Exception:
-            pass
+            self.close()
 
         try:
             proc = subprocess.run(
@@ -1104,6 +1127,8 @@ class AutonomousSWEEngine:
                                 "output_tail": gate_info["verification_output"][-800:],
                             }
                         )
+
+                        sandbox.close()                        
                         return AutonomousRunResult(
                             status=status_label,
                             root_cause=root_cause,
@@ -1183,6 +1208,8 @@ class AutonomousSWEEngine:
             f"Turn {item['turn']}: {item['tool']} [{item['status']}]"
             for item in trajectory[-18:]
         ]
+
+        sandbox.close()        
         tail_blob = "\n".join(traj_lines)
         if sandbox.last_command_output:
             tail_blob += "\n\n--- Last Command Output ---\n" + sandbox.last_command_output[-2500:]
