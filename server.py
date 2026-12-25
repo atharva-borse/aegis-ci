@@ -1488,12 +1488,18 @@ def auth_logout(response: Response) -> dict[str, bool]:
 
 @app.get("/api/health")
 def health_check() -> dict[str, Any]:
+    
+from agent.sandbox_runner import sandbox_runner_mode
+
     with RUNS_LOCK:
         active_runs = _count_active_runs()
     return {
         "status": "ok",
         "db": db_backend_mode(),
         "storage": storage_backend_mode(),
+        
+"runner": sandbox_runner_mode(),
+
         "active_runs": active_runs,
         "max_concurrent_runs": MAX_CONCURRENT_RUNS,
         "paused": _is_emergency_paused(),
