@@ -149,12 +149,12 @@ class ModalSandboxRunner(SandboxRunner):
     def __init__(
         self,
         app_name: Optional[str] = None,
-        cpu: float = 1.0,
-        memory_mb: int = 2048,
+        cpu: Optional[float] = None,
+        memory_mb: Optional[int] = None,
     ) -> None:
         self.app_name = app_name or os.getenv("MODAL_APP_NAME", "aegis-ci-sandboxes")
-        self.cpu = cpu
-        self.memory_mb = memory_mb
+        self.cpu = float(cpu if cpu is not None else os.getenv("MODAL_CPU", "2.0"))
+        self.memory_mb = int(memory_mb if memory_mb is not None else os.getenv("MODAL_MEMORY_MB", "16384"))
 
     def _pack_workspace_tar(self, workspace_dir: Path, tar_path: Path) -> None:
         skip_dirs = {".git", ".venv", "__pycache__", ".pytest_cache", "node_modules"}
