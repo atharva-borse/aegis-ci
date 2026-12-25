@@ -968,6 +968,16 @@ class AutonomousSWEEngine:
         )
         if initial_hint:
             user_prompt += f"\nContext hint:\n{initial_hint}\n"
+try:
+    from agent.fast_ingest import build_ast_repomap
+    repomap_block = build_ast_repomap(sandbox.repo_dir).to_prompt_block()
+    if repomap_block:
+        user_prompt += (
+            "\n" + repomap_block
+            + "\n- Tip: For large suites, start with `python -m pytest -x --tb=short -q` for 1-second fail-fast signal.\n"
+        )
+except Exception:
+    pass
 
         messages: list[dict[str, Any]] = [{"role": "user", "content": user_prompt}]
 
