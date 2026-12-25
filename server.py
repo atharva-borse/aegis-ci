@@ -1650,7 +1650,15 @@ def _launch_healing_run(
             auto_hunt = len(th) == 0
         elif strict_repo_url is not None:
             try:
-                fetch_github_repo_to_workspace(strict_repo_url, workspace_dir)
+                fast_ok = False
+                try:
+                    from agent.fast_ingest import fetch_github_sparse_tree
+                    fast_res = fetch_github_sparse_tree(strict_repo_url, workspace_dir)
+                    fast_ok = bool(fast_res.get("ok"))
+                except Exception:
+                    fast_ok = False
+                if not fast_ok:
+                    fetch_github_repo_to_workspace(strict_repo_url, workspace_dir)
             except ValueError as exc:
                 raise HTTPException(status_code=400, detail=str(exc)) from exc
             is_safe, reason = validate_workspace_files(workspace_dir)
