@@ -678,6 +678,31 @@ class IsolatedWorkspaceSandbox:
             return 126, msg
 
         clamped_timeout = max(1, min(MAX_SHELL_TIMEOUT_SEC, int(timeout or MAX_SHELL_TIMEOUT_SEC)))
+        
+        try:
+            from agent.sandbox_runner import get_sandbox_runner, sandbox_runner_mode
+            if sandbox_runner_mode() == "modal":
+                runner = get_sandbox_runner()
+                is_pip = ("pip" in argv and "install" in argv)
+                modal_argv = list(argv)
+                if modal_argv and modal_argv[0].lower().endswith(("python", "python3", "python.exe")):
+                    modal_argv[0] = "python"
+                import shlex
+                modal_cmd = " ".join(shlex.quote(a) for a in modal_argv)
+                sres = runner.run_command(
+                    self.repo_dir,
+                    modal_cmd,
+                    timeout=clamped_timeout,
+                    allow_network=is_pip,
+                )
+                combined = ((sres.stdout or "") + "\n" + (sres.stderr or "")).strip()
+                if len(combined) > MAX_SHELL_OUTPUT_CHARS:
+                    combined = "... [truncated] ...\n" + combined[-MAX_SHELL_OUTPUT_CHARS:]
+                self.last_command_output = combined
+                return int(sres.exit_code), combined or "(no output)"
+        except Exception:
+            pass
+
         try:
             proc = subprocess.run(
                 argv,
